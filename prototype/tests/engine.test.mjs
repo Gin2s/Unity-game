@@ -589,10 +589,11 @@ test('10. セクター1→4（複数戦・ボス・整備ドック）→ クリ�
     assert.equal(enc2Res.isBossEncounter, true);
     assert.equal(state.encounter, 2);
 
-    // ボス戦撃破
+    // ボス戦撃破（セクター2以降のボスは初期防壁を持つためセットアップで0にして即殲滅させる）
     state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
     state.enemies.forEach((e) => {
       e.hp = 5;
+      e.shield = 0;
     });
     ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
     assert.equal(state.phase, 'SALVAGE');
@@ -757,7 +758,9 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
     'rest-actions-grid',
     'rest-parts-inventory',
     'rest-allies-panel',
-    'rest-next-sector-btn'
+    'rest-next-sector-btn',
+    'fullscreen-btn',
+    'key-guide-bar'
   ].forEach((id) => {
     assert.equal(uiIds.includes(id), true, `ui.js に ${id} の参照がありません`);
   });
@@ -967,4 +970,53 @@ test('13. セクター内複数戦・予兆％ランダムボス遭遇・固有�
     assert.equal(ArkEngine.performRestAction(state, 'supply_drop').ok, true);
     assert.equal(state.items.overclock, prevOverclock + 1);
   }
+});
+
+test('14. 後半セクタースケーリング強化・ボス初期防壁・キーボード実装＆アプリ基盤存在確認', () => {
+  // 14-A: セクター1〜5の敵HP・攻撃倍率とボス初期防壁
+  const s1Boss = ArkData.createWaveEnemies(1, createSeqRng([], 0.1), { encounter: 2, isBossEncounter: true }).enemies.find((e) => e.isBoss);
+  const s2Boss = ArkData.createWaveEnemies(2, createSeqRng([], 0.1), { encounter: 2, isBossEncounter: true }).enemies.find((e) => e.isBoss);
+  const s3Boss = ArkData.createWaveEnemies(3, createSeqRng([], 0.1), { encounter: 2, isBossEncounter: true }).enemies.find((e) => e.isBoss);
+  const s4Boss = ArkData.createWaveEnemies(4, createSeqRng([], 0.1), { encounter: 2, isBossEncounter: true }).enemies.find((e) => e.isBoss);
+  // 0.0 で bossKeys[0] = ark_zero を確定選出
+  const s5Boss = ArkData.createWaveEnemies(5, createSeqRng([], 0.0), { encounter: 2, isBossEncounter: true }).enemies.find((e) => e.isBoss);
+
+  assert.equal(s1Boss.maxHp, Math.round(118 * 1.0 * 1.12));
+  assert.equal(s1Boss.shield, 0);
+  assert.equal(s2Boss.maxHp, Math.round(145 * 1.35 * 1.12));
+  assert.equal(s2Boss.shield, 16);
+  assert.equal(s3Boss.maxHp, Math.round(170 * 1.85 * 1.12));
+  assert.equal(s3Boss.shield, 24);
+  assert.equal(s4Boss.maxHp, Math.round(195 * 2.45 * 1.12));
+  assert.equal(s4Boss.shield, 32);
+  assert.equal(s5Boss.templateId, 'ark_zero');
+  assert.ok(s5Boss.maxHp > s4Boss.maxHp);
+  assert.ok(s5Boss.skills[0].power > s4Boss.skills[0].power);
+  assert.equal(s5Boss.shield, 35);
+
+  // 14-B: 同セクター内のエンカウント進行でも HP/攻撃力が段階上昇する
+  const e1 = ArkData.createWaveEnemies(2, createSeqRng([], 0.0), { encounter: 1 }).enemies[0];
+  const e2 = ArkData.createWaveEnemies(2, createSeqRng([], 0.0), { encounter: 2 }).enemies[0];
+  const e3 = ArkData.createWaveEnemies(2, createSeqRng([], 0.0), { encounter: 3 }).enemies[0];
+  const e4 = ArkData.createWaveEnemies(2, createSeqRng([], 0.0), { encounter: 4 }).enemies[0];
+  assert.equal(e1.templateId, e2.templateId);
+  assert.ok(e1.maxHp < e2.maxHp && e2.maxHp < e3.maxHp && e3.maxHp < e4.maxHp);
+  assert.ok(e1.skills[0].power <= e2.skills[0].power && e2.skills[0].power <= e4.skills[0].power);
+
+  // 14-C: キーボード操作実装とデスクトップアプリ構成ファイルの存在確認
+  const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
+  assert.equal(uiJs.includes("addEventListener('keydown'"), true);
+  assert.equal(uiJs.includes("'Enter'"), true);
+  assert.equal(uiJs.includes("'Escape'"), true);
+
+  const repoRoot = path.resolve(protoRoot, '..');
+  [
+    '.gitignore',
+    'package.json',
+    'start-ark.bat',
+    path.join('desktop', 'main.cjs'),
+    path.join('desktop', 'preload.cjs')
+  ].forEach((relPath) => {
+    assert.equal(fs.existsSync(path.join(repoRoot, relPath)), true, `アプリ基盤ファイルが不足しています: ${relPath}`);
+  });
 });

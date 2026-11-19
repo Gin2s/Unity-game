@@ -1940,3 +1940,43 @@ body[data-sector-theme="endless"] {
   border-radius: 4px;
   font-size: 12px;
 }
+
+/* --- キーボード操作ヒントバッジ＆キーガイドバー --- */
+.key-hint {
+  display: inline-block;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-radius: 2px;
+  border: 1px solid rgba(140, 255, 255, 0.38);
+  background: rgba(8, 12, 18, 0.88);
+  color: var(--accent);
+  vertical-align: middle;
+}
+
+.key-guide-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 4px 10px;
+  background: rgba(11, 15, 21, 0.88);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.key-guide-bar .key-guide-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.key-guide-bar .key-hint {
+  margin-left: 0;
+}

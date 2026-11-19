@@ -43,7 +43,19 @@
     MAX_ENCOUNTERS_PER_SECTOR: 4,
     REST_AUTO_HEAL_RATIO: 0.3,
     REST_ACTION_LIMIT: 2,
-    REST_REINFORCE_MAX_HP_BONUS: 15
+    REST_REINFORCE_MAX_HP_BONUS: 15,
+    // 後半の敵が柔らかくなりすぎないようセクター別HP・攻撃力倍率とボス初期防壁を設定
+    SECTOR_SCALING: [
+      { hpMult: 1.0, atkMult: 1.0, bossStartShield: 0 },
+      { hpMult: 1.35, atkMult: 1.08, bossStartShield: 16 },
+      { hpMult: 1.85, atkMult: 1.18, bossStartShield: 24 },
+      { hpMult: 2.45, atkMult: 1.28, bossStartShield: 32 }
+    ],
+    ENCOUNTER_HP_STEP: 0.12,
+    ENCOUNTER_ATK_STEP: 0.05,
+    ENDLESS_HP_GROWTH: 1.3,
+    ENDLESS_ATK_GROWTH: 1.12,
+    ENDLESS_BOSS_START_SHIELD: 35
   };
 
   // ボス撃破後の整備ドック（休憩フェーズ）で2つまで選べる整備アクション定義
@@ -1491,13 +1503,23 @@
     const isBossEncounter = Boolean(opts.isBossEncounter);
 
     let templateIds;
-    let waveScale = 1;
+    let hpWaveScale = 1;
+    let atkWaveScale = 1;
+    let bossStartShield = 0;
     let title;
     let theme;
     let bgPath;
 
     if (waveNumber <= WAVES.length) {
       const waveDef = WAVES[waveNumber - 1];
+      const scaling = (CONFIG.SECTOR_SCALING && CONFIG.SECTOR_SCALING[waveNumber - 1]) || {
+        hpMult: 1,
+        atkMult: 1,
+        bossStartShield: 0
+      };
+      hpWaveScale = scaling.hpMult;
+      atkWaveScale = scaling.atkMult;
+      bossStartShield = scaling.bossStartShield;
       title = waveDef.title;
       theme = waveDef.theme;
       bgPath = waveDef.bgPath;
@@ -1527,20 +1549,30 @@
         return normalKeys[Math.floor(randomFn() * normalKeys.length)];
       });
 
-      waveScale = 1 + (waveNumber - WAVES.length) * 0.18;
+      const over = waveNumber - WAVES.length;
+      const baseLast = (CONFIG.SECTOR_SCALING && CONFIG.SECTOR_SCALING[CONFIG.SECTOR_SCALING.length - 1]) || {
+        hpMult: 2.45,
+        atkMult: 1.28
+      };
+      hpWaveScale = baseLast.hpMult * Math.pow(CONFIG.ENDLESS_HP_GROWTH || 1.3, over);
+      atkWaveScale = baseLast.atkMult * Math.pow(CONFIG.ENDLESS_ATK_GROWTH || 1.12, over);
+      bossStartShield = CONFIG.ENDLESS_BOSS_START_SHIELD || 35;
       title = 'セクター' + waveNumber + '：深層エンドレス領域';
       theme = SECTOR_THEMES.endless.key;
       bgPath = SECTOR_THEMES.endless.bgPath;
     }
 
-    // 同セクター内の2戦目以降はわずかに敵戦力を上昇させ、先へ進む緊張感を出す
-    const encScale = 1 + Math.max(0, encounter - 1) * 0.06;
-    const scale = waveScale * encScale;
+    // 同セクター内の2戦目以降も段階強化し、粘る・進む判断に重みを出す
+    const encHpScale = 1 + Math.max(0, encounter - 1) * (CONFIG.ENCOUNTER_HP_STEP || 0.12);
+    const encAtkScale = 1 + Math.max(0, encounter - 1) * (CONFIG.ENCOUNTER_ATK_STEP || 0.05);
+    const hpScale = hpWaveScale * encHpScale;
+    const atkScale = atkWaveScale * encAtkScale;
 
     const enemies = templateIds.map(function (tplId, index) {
       const tpl = ENEMY_TEMPLATES[tplId];
       const slot = ENEMY_SLOTS[index];
-      const scaledHp = Math.round(tpl.hp * scale);
+      const scaledHp = Math.round(tpl.hp * hpScale);
+      const initShield = tpl.isBoss ? Math.min(CONFIG.MAX_SHIELD, bossStartShield) : 0;
       return {
         id: 'enemy_' + waveNumber + '_' + encounter + '_' + slot,
         slot: slot,
@@ -1549,7 +1581,7 @@
         iconPath: tpl.iconPath,
         maxHp: scaledHp,
         hp: scaledHp,
-        shield: 0,
+        shield: initShield,
         baseBugRate: tpl.baseBugRate,
         bugRate: tpl.baseBugRate,
         vulnerableTurns: 0,
@@ -1561,9 +1593,9 @@
           return {
             id: s.id,
             name: s.name,
-            power: Math.round(s.power * scale),
-            recoilPower: Math.round(s.recoilPower * scale),
-            shield: Math.round(s.shield * scale),
+            power: Math.round(s.power * atkScale),
+            recoilPower: Math.round(s.recoilPower * atkScale),
+            shield: Math.round(s.shield * atkScale),
             unstable: Boolean(s.unstable)
           };
         }),

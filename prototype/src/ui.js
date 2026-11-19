@@ -43,6 +43,8 @@
       turnLabel: doc.getElementById('turn-label'),
       bossSignalPill: doc.getElementById('boss-signal-pill'),
       phaseFlow: doc.getElementById('phase-flow'),
+      fullscreenBtn: doc.getElementById('fullscreen-btn'),
+      keyGuideBar: doc.getElementById('key-guide-bar'),
       battleStage: doc.getElementById('battle-stage'),
       stageBg: doc.getElementById('stage-bg'),
       stageSectorTag: doc.getElementById('stage-sector-tag'),
@@ -110,10 +112,30 @@
       rulesCloseBtn: doc.getElementById('rules-close-btn')
     };
 
+    function loadInstantMode() {
+      try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem('ark_instant_mode') === '1';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function saveInstantMode(val) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('ark_instant_mode', val ? '1' : '0');
+        }
+      } catch (_) {
+        // localStorage が利用できない環境では無視する
+      }
+    }
+
     let state = engine.createGameState();
     let selectedAllyId = null;
-    let instantMode = false;
+    let instantMode = loadInstantMode();
     let isBusy = false;
+    let lastExecuteFinishedAt = 0;
+    let lastShortcutAt = 0;
     let isLogOpen = false;
     let overclockMode = 'item';
     let flowOverride = null;
@@ -293,7 +315,7 @@
             if (drawnOpts.length > 1 && !action.overclocked) {
               drawOptionsHtml =
                 '<div class="draw-options-bar">' +
-                  '<span class="panel-hint">ドロー選択:</span>' +
+                  '<span class="panel-hint">ドロー選択 <kbd class="key-hint">Q/E</kbd>:</span>' +
                   drawnOpts
                     .map(function (opt, optIdx) {
                       const activeCls = optIdx === action.selectedOptionIndex ? ' active' : '';
@@ -548,8 +570,9 @@
 
       const canAct = state.phase === 'PLAYER' && !isBusy && Boolean(selectedAlly);
 
+      const itemKeys = ['4', '5', '6', '7'];
       els.itemButtons.innerHTML = Object.keys(data.ITEMS)
-        .map(function (itemId) {
+        .map(function (itemId, idx) {
           const itemDef = data.ITEMS[itemId];
           const count = state.items[itemId] || 0;
           const alreadyOverclocked =
@@ -558,19 +581,20 @@
             selectedAlly.turnAction &&
             selectedAlly.turnAction.overclocked;
           const disabled = !canAct || count <= 0 || alreadyOverclocked;
+          const keyBadge = itemKeys[idx] ? ' <kbd class="key-hint">' + itemKeys[idx] + '</kbd>' : '';
 
           return (
             '<button type="button" class="btn item-btn" data-item-id="' + escapeHtml(itemId) + '"' +
             (disabled ? ' disabled' : '') +
             ' title="' + escapeHtml(itemDef.name + '：' + itemDef.description) + '">' +
-              '<span class="item-btn-title">' + escapeHtml(itemDef.shortName) + ' (' + count + ')</span>' +
+              '<span class="item-btn-title">' + escapeHtml(itemDef.shortName) + ' (' + count + ')' + keyBadge + '</span>' +
             '</button>'
           );
         })
         .join('');
 
       const partCount = (state.partInventory || []).length;
-      els.partsBtn.textContent = '⚙ 改造 (' + partCount + ')';
+      els.partsBtn.innerHTML = '⚙ 改造 (' + partCount + ') <kbd class="key-hint">P</kbd>';
       els.partsBtn.disabled = state.phase !== 'PLAYER' || isBusy;
 
       els.executeBtn.disabled = !canAct;
@@ -584,10 +608,10 @@
           !alreadyOc &&
           selectedAlly.egos.length > 0 &&
           selectedAlly.hp > ocCost;
-        els.emergencyOcBtn.textContent = '⚠ 非常解除 (-' + ocCost + 'HP)';
+        els.emergencyOcBtn.innerHTML = '⚠ 非常解除 (-' + ocCost + 'HP) <kbd class="key-hint">O</kbd>';
         els.emergencyOcBtn.disabled = !canEmergencyOc;
       } else {
-        els.emergencyOcBtn.textContent = '⚠ 非常解除';
+        els.emergencyOcBtn.innerHTML = '⚠ 非常解除 <kbd class="key-hint">O</kbd>';
         els.emergencyOcBtn.disabled = true;
       }
     }
@@ -731,13 +755,15 @@
       els.salvageVictoryBtn.classList.toggle('hidden', !state.campaignCleared);
 
       const nextBossPct = Math.round(engine.getNextBossEncounterChance(state) * 100);
+      let nextBtnLabel;
       if (state.isBossEncounter) {
-        els.salvageNextBtn.textContent = '整備ドック（休憩フェーズ）へ ▶';
+        nextBtnLabel = '整備ドック（休憩フェーズ）へ ▶';
       } else if (nextBossPct >= 100) {
-        els.salvageNextBtn.textContent = '⚠ ボス戦へ突入！(100%) ▶';
+        nextBtnLabel = '⚠ ボス戦へ突入！(100%) ▶';
       } else {
-        els.salvageNextBtn.textContent = '次の戦闘へ（BOSS接近 ' + nextBossPct + '%） ▶';
+        nextBtnLabel = '次の戦闘へ（BOSS接近 ' + nextBossPct + '%） ▶';
       }
+      els.salvageNextBtn.innerHTML = escapeHtml(nextBtnLabel) + ' <kbd class="key-hint">Enter</kbd>';
 
       if (state.campaignCleared) {
         els.salvageSubtitle.textContent =
@@ -884,7 +910,7 @@
 
       const restActions = Object.values(data.REST_ACTIONS || {});
       els.restActionsGrid.innerHTML = restActions
-        .map(function (act) {
+        .map(function (act, actIdx) {
           const isUsed = session.usedActionIds.indexOf(act.id) !== -1;
           const noTurnsLeft = session.actionsRemaining <= 0;
           let actionButtonsHtml = '';
@@ -915,7 +941,7 @@
             '<div class="rest-action-card' + (isUsed ? ' is-used' : '') + '">' +
               '<div>' +
                 '<div class="rest-action-head">' +
-                  '<strong>' + escapeHtml(act.name) + '</strong>' +
+                  '<strong><kbd class="key-hint">' + (actIdx + 1) + '</kbd> ' + escapeHtml(act.name) + '</strong>' +
                   '<span class="part-tag">' + escapeHtml(act.shortName) + '</span>' +
                 '</div>' +
                 '<div class="panel-hint">' + escapeHtml(act.description) + '</div>' +
@@ -1053,7 +1079,7 @@
           return (
             '<button type="button" class="draft-card' + (isSelected ? ' selected' : '') + '" data-draft-index="' + idx + '">' +
               '<div class="unit-top">' +
-                '<strong>' + escapeHtml(ego.name) + '</strong>' +
+                '<strong><kbd class="key-hint">' + (idx + 1) + '</kbd> ' + escapeHtml(ego.name) + '</strong>' +
                 '<span class="role-pill">' + escapeHtml(roleLabels[ego.role] || ego.role) + '</span>' +
               '</div>' +
               '<div class="panel-hint">' + escapeHtml(ego.description) + '</div>' +
@@ -1390,6 +1416,77 @@
       renderStageOverlayFx();
     }
 
+    function isModalOpen(el) {
+      return Boolean(el && !el.classList.contains('hidden'));
+    }
+
+    /**
+     * 現在開いているモーダルまたはフェーズに応じた1行キーボード操作ガイドを描画する
+     */
+    function renderKeyGuide() {
+      if (!els.keyGuideBar) {
+        return;
+      }
+
+      let items = [];
+      if (isModalOpen(els.rulesModal)) {
+        items = [
+          ['Esc / ?', '説明を閉じる']
+        ];
+      } else if (isModalOpen(els.overclockModal)) {
+        items = [
+          ['1-6', '★大技を選択発動'],
+          ['Esc', '閉じる']
+        ];
+      } else if (isModalOpen(els.partsModal)) {
+        items = [
+          ['Esc / P', '改造モーダルを閉じる']
+        ];
+      } else if (state.phase === 'DRAFT') {
+        items = [
+          ['1-6', '自我候補を選択/解除'],
+          ['R', '再抽選'],
+          ['Enter', '出撃確定 (3枚選択後)']
+        ];
+      } else if (state.phase === 'SALVAGE') {
+        items = [
+          ['Enter', pendingReplace ? '上書きする枠をクリック' : '次へ進む']
+        ];
+      } else if (state.phase === 'REST') {
+        items = [
+          ['1-4', '整備メニュー実施'],
+          ['Enter', '次のセクターへ出撃']
+        ];
+      } else if (state.phase === 'DEFEAT') {
+        items = [
+          ['Enter', '新規出撃']
+        ];
+      } else if (state.phase === 'PLAYER') {
+        items = [
+          ['Enter / Space', 'コマンド実行'],
+          ['1-3 / ↑↓', '味方選択'],
+          ['A/B/C / ←→', '敵照準'],
+          ['Q/E', '2回ドロー切替'],
+          ['4-7', 'アイテム'],
+          ['O', '非常解除'],
+          ['P', '改造'],
+          ['T', '速度'],
+          ['L', 'ログ'],
+          ['?', '説明']
+        ];
+      } else {
+        items = [
+          ['?', '仕様・操作説明']
+        ];
+      }
+
+      els.keyGuideBar.innerHTML = items
+        .map(function (pair) {
+          return '<span class="key-guide-item"><kbd class="key-hint">' + escapeHtml(pair[0]) + '</kbd>' + escapeHtml(pair[1]) + '</span>';
+        })
+        .join('');
+    }
+
     function render() {
       ensureSelectedAlly();
       const shownTurn = displayTurnOverride !== null ? displayTurnOverride : state.turn;
@@ -1399,7 +1496,7 @@
         (state.endlessMode ? ' [ENDLESS]' : '');
       els.waveTitle.textContent = state.waveTitle;
       els.turnLabel.textContent = 'TURN ' + shownTurn;
-      els.speedToggleBtn.textContent = instantMode ? '演出: 即時' : '演出: 通常';
+      els.speedToggleBtn.innerHTML = (instantMode ? '演出: 即時' : '演出: 通常') + ' <kbd class="key-hint">T</kbd>';
 
       if (els.bossSignalPill) {
         if (state.isBossEncounter) {
@@ -1428,6 +1525,7 @@
       renderSalvageModal();
       renderRestModal();
       renderResultModal();
+      renderKeyGuide();
     }
 
     function openOverclockModal(ally, mode) {
@@ -1453,17 +1551,19 @@
             : ' ＋ 全効果 ' + multLabel + ' 倍補正';
           return (
             '<button type="button" class="overclock-option-card" data-overclock-index="' + idx + '">' +
-              '<div><strong>' + escapeHtml(ult.name) + '</strong> （自我: ' + escapeHtml(ego.name) + '）</div>' +
+              '<div><kbd class="key-hint">' + (idx + 1) + '</kbd> <strong>' + escapeHtml(ult.name) + '</strong> （自我: ' + escapeHtml(ego.name) + '）</div>' +
               '<div class="skill-desc">' + escapeHtml(ult.description) + suffix + '</div>' +
             '</button>'
           );
         })
         .join('');
       els.overclockModal.classList.remove('hidden');
+      renderKeyGuide();
     }
 
     function closeOverclockModal() {
       els.overclockModal.classList.add('hidden');
+      renderKeyGuide();
     }
 
     function buildStageFxForEvent(ev) {
@@ -1664,7 +1764,7 @@
     }
 
     async function handleExecuteTurn() {
-      if (isBusy || state.phase !== 'PLAYER') {
+      if (isBusy || state.phase !== 'PLAYER' || Date.now() - lastExecuteFinishedAt < 180) {
         return;
       }
 
@@ -1701,24 +1801,24 @@
         }
       }
 
+      if (instantMode) {
+        await delay(80);
+      }
+
       activeStageFx = null;
       displayTurnOverride = null;
       flowOverride = null;
+      lastExecuteFinishedAt = Date.now();
       isBusy = false;
       render();
     }
 
     function bindEvents() {
-      // 初期手札ドラフト選択・再抽選・確定
-      els.draftCards.addEventListener('click', function (e) {
-        if (state.phase !== 'DRAFT') {
+      // クリック操作とキーボードショートカットで共有する操作ヘルパー群
+      function toggleDraftIndex(idx) {
+        if (state.phase !== 'DRAFT' || idx < 0 || idx >= state.draftPool.length) {
           return;
         }
-        const card = e.target.closest('[data-draft-index]');
-        if (!card) {
-          return;
-        }
-        const idx = Number(card.getAttribute('data-draft-index'));
         if (draftSelection.has(idx)) {
           draftSelection.delete(idx);
           setStatus('');
@@ -1729,9 +1829,9 @@
           setStatus('');
         }
         render();
-      });
+      }
 
-      els.draftRerollBtn.addEventListener('click', function () {
+      function doDraftReroll() {
         if (state.phase !== 'DRAFT') {
           return;
         }
@@ -1739,10 +1839,14 @@
         const res = engine.rerollStarterDraft(state);
         setStatus(res.ok ? '候補を再抽選しました。' : res.error);
         render();
-      });
+      }
 
-      els.draftConfirmBtn.addEventListener('click', function () {
+      function doDraftConfirm() {
         if (state.phase !== 'DRAFT') {
+          return;
+        }
+        if (draftSelection.size !== data.CONFIG.DRAFT_PICK_COUNT) {
+          setStatus('自我データを ' + data.CONFIG.DRAFT_PICK_COUNT + ' つ選択してください（現在 ' + draftSelection.size + '）。');
           return;
         }
         const picked = Array.from(draftSelection).sort(function (a, b) { return a - b; });
@@ -1756,7 +1860,109 @@
           setStatus(res.error);
         }
         render();
+      }
+
+      function doUseItem(itemId) {
+        if (isBusy || state.phase !== 'PLAYER') {
+          return;
+        }
+        const selectedAlly = ensureSelectedAlly();
+        if (!selectedAlly) {
+          return;
+        }
+        if ((state.items[itemId] || 0) <= 0) {
+          setStatus(data.ITEMS[itemId].name + ' は在庫がありません。');
+          return;
+        }
+        if (itemId === 'overclock') {
+          if (selectedAlly.turnAction && selectedAlly.turnAction.overclocked) {
+            setStatus(selectedAlly.code + ' はこのターンすでにリミッター解除済みです。');
+            return;
+          }
+          openOverclockModal(selectedAlly, 'item');
+          return;
+        }
+        const res = engine.useItem(state, itemId, selectedAlly.id);
+        setStatus(res.ok ? res.message : res.error);
+        render();
+      }
+
+      function doOpenEmergencyOverclock() {
+        if (isBusy || state.phase !== 'PLAYER') {
+          return;
+        }
+        const selectedAlly = ensureSelectedAlly();
+        if (!selectedAlly) {
+          return;
+        }
+        if (selectedAlly.turnAction && selectedAlly.turnAction.overclocked) {
+          setStatus(selectedAlly.code + ' はこのターンすでにリミッター解除済みです。');
+          return;
+        }
+        const ocCost = engine.getEmergencyOverclockCost(selectedAlly);
+        if (selectedAlly.hp <= ocCost) {
+          setStatus('非常解除にはHPが ' + (ocCost + 1) + ' 以上必要です。');
+          return;
+        }
+        openOverclockModal(selectedAlly, 'emergency');
+      }
+
+      function doTriggerOverclockOption(egoIndex) {
+        const selectedAlly = ensureSelectedAlly();
+        closeOverclockModal();
+        if (!selectedAlly || egoIndex < 0 || egoIndex >= selectedAlly.egos.length) {
+          return;
+        }
+        const res = overclockMode === 'emergency'
+          ? engine.useEmergencyOverclock(state, selectedAlly.id, { egoIndex: egoIndex })
+          : engine.useItem(state, 'overclock', selectedAlly.id, { egoIndex: egoIndex });
+        setStatus(res.ok ? res.message : res.error);
+        render();
+      }
+
+      function doSalvageProceed() {
+        pendingReplace = null;
+        const res = engine.proceedToNextWave(state);
+        setStatus(res.ok ? '' : res.error);
+        if (res.ok) {
+          if (res.enteredRest) {
+            tickerKind = 'part';
+            tickerMessage = 'セクター' + state.wave + ' ボス撃破！整備ドックへ進入しました。';
+          } else if (res.isBossEncounter) {
+            tickerKind = 'enemy';
+            tickerMessage = '⚠ 警報：セクター' + state.wave + ' ボス遭遇！！';
+          } else {
+            tickerKind = 'system';
+            tickerMessage = state.waveTitle + ' [戦闘 ' + state.encounter + '] に進入しました！';
+          }
+        }
+        render();
+      }
+
+      function doLeaveRest() {
+        const res = engine.leaveRestPhase(state);
+        setStatus(res.ok ? '' : res.error);
+        if (res.ok) {
+          tickerKind = 'system';
+          tickerMessage = state.waveTitle + ' に進入しました！';
+        }
+        render();
+      }
+
+      // 初期手札ドラフト選択・再抽選・確定
+      els.draftCards.addEventListener('click', function (e) {
+        if (state.phase !== 'DRAFT') {
+          return;
+        }
+        const card = e.target.closest('[data-draft-index]');
+        if (!card) {
+          return;
+        }
+        toggleDraftIndex(Number(card.getAttribute('data-draft-index')));
       });
+
+      els.draftRerollBtn.addEventListener('click', doDraftReroll);
+      els.draftConfirmBtn.addEventListener('click', doDraftConfirm);
 
       // 味方カードの選択＆ターゲット・ドロー候補切替（details 開閉時は再描画を抑止する）
       els.alliesList.addEventListener('click', function (e) {
@@ -1878,40 +2084,15 @@
 
       // アイテムボタン
       els.itemButtons.addEventListener('click', function (e) {
-        if (isBusy || state.phase !== 'PLAYER') {
-          return;
-        }
         const btn = e.target.closest('[data-item-id]');
         if (!btn || btn.disabled) {
           return;
         }
-        const itemId = btn.getAttribute('data-item-id');
-        const selectedAlly = ensureSelectedAlly();
-        if (!selectedAlly) {
-          return;
-        }
-
-        if (itemId === 'overclock') {
-          openOverclockModal(selectedAlly, 'item');
-          return;
-        }
-
-        const res = engine.useItem(state, itemId, selectedAlly.id);
-        setStatus(res.ok ? res.message : res.error);
-        render();
+        doUseItem(btn.getAttribute('data-item-id'));
       });
 
       // 非常オーバークロックボタン
-      els.emergencyOcBtn.addEventListener('click', function () {
-        if (isBusy || state.phase !== 'PLAYER') {
-          return;
-        }
-        const selectedAlly = ensureSelectedAlly();
-        if (!selectedAlly) {
-          return;
-        }
-        openOverclockModal(selectedAlly, 'emergency');
-      });
+      els.emergencyOcBtn.addEventListener('click', doOpenEmergencyOverclock);
 
       // オーバークロック大技選択
       els.overclockOptions.addEventListener('click', function (e) {
@@ -1919,17 +2100,7 @@
         if (!btn) {
           return;
         }
-        const egoIndex = Number(btn.getAttribute('data-overclock-index'));
-        const selectedAlly = ensureSelectedAlly();
-        closeOverclockModal();
-        if (!selectedAlly) {
-          return;
-        }
-        const res = overclockMode === 'emergency'
-          ? engine.useEmergencyOverclock(state, selectedAlly.id, { egoIndex: egoIndex })
-          : engine.useItem(state, 'overclock', selectedAlly.id, { egoIndex: egoIndex });
-        setStatus(res.ok ? res.message : res.error);
-        render();
+        doTriggerOverclockOption(Number(btn.getAttribute('data-overclock-index')));
       });
 
       els.overclockCancelBtn.addEventListener('click', closeOverclockModal);
@@ -1968,16 +2139,22 @@
         return false;
       }
 
-      els.partsBtn.addEventListener('click', function () {
+      function openPartsModal() {
         if (isBusy || state.phase !== 'PLAYER') {
           return;
         }
         els.partsModal.classList.remove('hidden');
         renderPartsModal();
-      });
-      els.partsModalCloseBtn.addEventListener('click', function () {
+        renderKeyGuide();
+      }
+
+      function closePartsModal() {
         els.partsModal.classList.add('hidden');
-      });
+        renderKeyGuide();
+      }
+
+      els.partsBtn.addEventListener('click', openPartsModal);
+      els.partsModalCloseBtn.addEventListener('click', closePartsModal);
       els.partsInventoryList.addEventListener('click', handlePartActionClick);
 
       // サルベージ画面の組み込み・上書き・破棄・外す・パーツ装着
@@ -2031,24 +2208,7 @@
         }
       });
 
-      els.salvageNextBtn.addEventListener('click', function () {
-        pendingReplace = null;
-        const res = engine.proceedToNextWave(state);
-        setStatus(res.ok ? '' : res.error);
-        if (res.ok) {
-          if (res.enteredRest) {
-            tickerKind = 'part';
-            tickerMessage = 'セクター' + state.wave + ' ボス撃破！整備ドックへ進入しました。';
-          } else if (res.isBossEncounter) {
-            tickerKind = 'enemy';
-            tickerMessage = '⚠ 警報：セクター' + state.wave + ' ボス遭遇！！';
-          } else {
-            tickerKind = 'system';
-            tickerMessage = state.waveTitle + ' [戦闘 ' + state.encounter + '] に進入しました！';
-          }
-        }
-        render();
-      });
+      els.salvageNextBtn.addEventListener('click', doSalvageProceed);
 
       // 整備ドックモーダル操作（パーツ装着/破棄/取り外し・自我整理・4種整備アクション・次セクター出撃）
       els.restModal.addEventListener('click', function (e) {
@@ -2093,15 +2253,7 @@
         }
       });
 
-      els.restNextSectorBtn.addEventListener('click', function () {
-        const res = engine.leaveRestPhase(state);
-        setStatus(res.ok ? '' : res.error);
-        if (res.ok) {
-          tickerKind = 'system';
-          tickerMessage = state.waveTitle + ' に進入しました！';
-        }
-        render();
-      });
+      els.restNextSectorBtn.addEventListener('click', doLeaveRest);
 
       els.salvageVictoryBtn.addEventListener('click', function () {
         pendingReplace = null;
@@ -2143,22 +2295,333 @@
       els.restartBtn.addEventListener('click', restartGame);
       els.resultRestartBtn.addEventListener('click', restartGame);
 
-      els.speedToggleBtn.addEventListener('click', function () {
+      function toggleSpeedMode() {
         instantMode = !instantMode;
+        saveInstantMode(instantMode);
         render();
-      });
+      }
 
+      function toggleRulesModal(forceOpen) {
+        const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : isModalOpen(els.rulesModal) === false;
+        els.rulesModal.classList.toggle('hidden', !shouldOpen);
+        renderKeyGuide();
+      }
+
+      els.speedToggleBtn.addEventListener('click', toggleSpeedMode);
       els.rulesBtn.addEventListener('click', function () {
-        els.rulesModal.classList.remove('hidden');
+        toggleRulesModal(true);
       });
       els.rulesCloseBtn.addEventListener('click', function () {
-        els.rulesModal.classList.add('hidden');
+        toggleRulesModal(false);
       });
 
       els.logToggleBtn.addEventListener('click', function () {
         isLogOpen = !isLogOpen;
         renderBattleLog();
       });
+
+      if (els.fullscreenBtn && typeof window !== 'undefined' && window.arkDesktop && typeof window.arkDesktop.toggleFullscreen === 'function') {
+        els.fullscreenBtn.classList.remove('hidden');
+        els.fullscreenBtn.addEventListener('click', function () {
+          window.arkDesktop.toggleFullscreen();
+        });
+      }
+
+      // フォーカス中ボタンのネイティブ Enter/Space 二重クリックを抑止する
+      function consumeShortcutEvent(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+          const active = doc.activeElement;
+          if (active && active !== doc.body && typeof active.blur === 'function') {
+            active.blur();
+          }
+        }
+      }
+
+      // キーボードショートカット（モーダル優先 → フェーズ別操作、ボタン二重発火抑止）
+      function handleKeyDown(e) {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) {
+          return;
+        }
+        const activeTag = doc.activeElement && doc.activeElement.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+          return;
+        }
+
+        if (e.key === 'F11' && typeof window !== 'undefined' && window.arkDesktop && typeof window.arkDesktop.toggleFullscreen === 'function') {
+          e.preventDefault();
+          window.arkDesktop.toggleFullscreen();
+          return;
+        }
+
+        const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+
+        // 最上位モーダル優先
+        if (isModalOpen(els.rulesModal)) {
+          if (key === 'Escape' || key === '?' || key === 'h') {
+            e.preventDefault();
+            toggleRulesModal(false);
+          }
+          return;
+        }
+
+        if (isModalOpen(els.overclockModal)) {
+          if (key === 'Escape') {
+            e.preventDefault();
+            closeOverclockModal();
+            return;
+          }
+          if (key >= '1' && key <= '6') {
+            e.preventDefault();
+            doTriggerOverclockOption(Number(key) - 1);
+          }
+          return;
+        }
+
+        if (isModalOpen(els.partsModal)) {
+          if (key === 'Escape' || key === 'p') {
+            e.preventDefault();
+            closePartsModal();
+          }
+          return;
+        }
+
+        if (isBusy) {
+          if (key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+            consumeShortcutEvent(e);
+          }
+          return;
+        }
+
+        if (state.phase === 'DRAFT') {
+          if (key >= '1' && key <= '6') {
+            e.preventDefault();
+            toggleDraftIndex(Number(key) - 1);
+          } else if (key === 'r') {
+            e.preventDefault();
+            doDraftReroll();
+          } else if (key === 'Enter') {
+            consumeShortcutEvent(e);
+            const now = Date.now();
+            if (now - lastShortcutAt < 180) {
+              return;
+            }
+            lastShortcutAt = now;
+            doDraftConfirm();
+          } else if (key === '?' || key === 'h') {
+            e.preventDefault();
+            toggleRulesModal(true);
+          }
+          return;
+        }
+
+        if (state.phase === 'SALVAGE') {
+          if (key === 'Enter' && !pendingReplace) {
+            consumeShortcutEvent(e);
+            const now = Date.now();
+            if (now - lastShortcutAt < 180) {
+              return;
+            }
+            lastShortcutAt = now;
+            doSalvageProceed();
+          } else if (key === '?' || key === 'h') {
+            e.preventDefault();
+            toggleRulesModal(true);
+          }
+          return;
+        }
+
+        if (state.phase === 'REST') {
+          if (key >= '1' && key <= '4') {
+            const restKeys = Object.keys(data.REST_ACTIONS || {});
+            const actionId = restKeys[Number(key) - 1];
+            if (actionId) {
+              e.preventDefault();
+              const selectedAlly = ensureSelectedAlly();
+              const res = engine.performRestAction(state, actionId, { allyId: selectedAlly ? selectedAlly.id : null });
+              setStatus(res.ok ? res.message : res.error);
+              if (res.ok) {
+                tickerKind = 'part';
+                tickerMessage = res.message;
+              }
+              render();
+            }
+          } else if (key === 'Enter') {
+            consumeShortcutEvent(e);
+            const now = Date.now();
+            if (now - lastShortcutAt < 180) {
+              return;
+            }
+            lastShortcutAt = now;
+            const rem = state.restSession ? state.restSession.actionsRemaining : 0;
+            if (rem > 0) {
+              setStatus('整備メニューがあと ' + rem + ' 回残っています（そのまま進む場合は「次のセクターへ出撃 ▶」をクリック）。');
+              return;
+            }
+            doLeaveRest();
+          } else if (key === '?' || key === 'h') {
+            e.preventDefault();
+            toggleRulesModal(true);
+          }
+          return;
+        }
+
+        if (state.phase === 'DEFEAT') {
+          if (key === 'Enter') {
+            consumeShortcutEvent(e);
+            const now = Date.now();
+            if (now - lastShortcutAt < 180) {
+              return;
+            }
+            lastShortcutAt = now;
+            restartGame();
+          }
+          return;
+        }
+
+        if (state.phase !== 'PLAYER') {
+          return;
+        }
+
+        // 戦闘フェーズ (PLAYER) 操作
+        if (key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+          consumeShortcutEvent(e);
+          const now = Date.now();
+          if (now - lastShortcutAt < 180) {
+            return;
+          }
+          lastShortcutAt = now;
+          handleExecuteTurn();
+          return;
+        }
+
+        const livingAllies = engine.getLivingAllies(state);
+        if (key === '1' || key === '2' || key === '3') {
+          const target = livingAllies[Number(key) - 1];
+          if (target) {
+            e.preventDefault();
+            selectedAllyId = target.id;
+            setStatus('');
+            render();
+          }
+          return;
+        }
+
+        if (key === 'ArrowUp' || key === 'ArrowDown') {
+          if (livingAllies.length > 1) {
+            e.preventDefault();
+            const curIdx = livingAllies.findIndex(function (a) { return a.id === selectedAllyId; });
+            const delta = key === 'ArrowDown' ? 1 : -1;
+            const nextIdx = (Math.max(0, curIdx) + delta + livingAllies.length) % livingAllies.length;
+            selectedAllyId = livingAllies[nextIdx].id;
+            setStatus('');
+            render();
+          }
+          return;
+        }
+
+        if (key === 'a' || key === 'b' || key === 'c') {
+          e.preventDefault();
+          const slotLetter = key.toUpperCase();
+          const targetEnemy = engine.getLivingEnemies(state).find(function (en) { return en.slot === slotLetter; });
+          if (targetEnemy) {
+            assignEnemyTargetFromClick(targetEnemy.id);
+          } else {
+            setStatus('敵 [' + slotLetter + '] はすでに撃破されています。');
+          }
+          return;
+        }
+
+        if (key === 'ArrowLeft' || key === 'ArrowRight') {
+          const selectedAlly = ensureSelectedAlly();
+          if (selectedAlly && selectedAlly.turnAction && selectedAlly.turnAction.skill) {
+            const st = selectedAlly.turnAction.skill.targetType;
+            const delta = key === 'ArrowRight' ? 1 : -1;
+            if (st === 'single_enemy') {
+              const livingEnemies = engine.getLivingEnemies(state);
+              if (livingEnemies.length > 0) {
+                e.preventDefault();
+                const curIdx = livingEnemies.findIndex(function (en) { return en.id === selectedAlly.turnAction.targetId; });
+                const base = curIdx === -1 ? 0 : curIdx;
+                const nextEnemy = livingEnemies[(base + delta + livingEnemies.length) % livingEnemies.length];
+                assignEnemyTargetFromClick(nextEnemy.id);
+              }
+            } else if (st === 'single_ally' && livingAllies.length > 1) {
+              e.preventDefault();
+              const curIdx = livingAllies.findIndex(function (a) { return a.id === selectedAlly.turnAction.targetId; });
+              const base = curIdx === -1 ? 0 : curIdx;
+              const nextAlly = livingAllies[(base + delta + livingAllies.length) % livingAllies.length];
+              const res = engine.setAllyTarget(state, selectedAlly.id, nextAlly.id);
+              setStatus(res.ok ? '' : res.error);
+              render();
+            }
+          }
+          return;
+        }
+
+        if (key === 'q' || key === 'e') {
+          const selectedAlly = ensureSelectedAlly();
+          if (
+            selectedAlly &&
+            selectedAlly.turnAction &&
+            !selectedAlly.turnAction.overclocked &&
+            Array.isArray(selectedAlly.turnAction.drawnOptions) &&
+            selectedAlly.turnAction.drawnOptions.length > 1
+          ) {
+            e.preventDefault();
+            const len = selectedAlly.turnAction.drawnOptions.length;
+            const cur = selectedAlly.turnAction.selectedOptionIndex || 0;
+            const delta = key === 'e' ? 1 : -1;
+            const nextOpt = (cur + delta + len) % len;
+            const res = engine.selectAllyDrawnOption(state, selectedAlly.id, nextOpt);
+            setStatus(res.ok ? '' : res.error);
+            render();
+          }
+          return;
+        }
+
+        if (key === '4' || key === '5' || key === '6' || key === '7') {
+          e.preventDefault();
+          const itemIds = Object.keys(data.ITEMS);
+          const itemId = itemIds[Number(key) - 4];
+          if (itemId) {
+            doUseItem(itemId);
+          }
+          return;
+        }
+
+        if (key === 'o') {
+          e.preventDefault();
+          doOpenEmergencyOverclock();
+        } else if (key === 'p') {
+          e.preventDefault();
+          openPartsModal();
+        } else if (key === 't') {
+          e.preventDefault();
+          toggleSpeedMode();
+        } else if (key === 'l') {
+          e.preventDefault();
+          isLogOpen = !isLogOpen;
+          renderBattleLog();
+        } else if (key === '?' || key === 'h') {
+          e.preventDefault();
+          toggleRulesModal(true);
+        }
+      }
+
+      // ボタン上の Space/Enter 離鍵でネイティブクリックが後追い発火するのを防ぐ
+      function handleKeyUp(e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+          if (Date.now() - lastShortcutAt < 250) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }
+      }
+
+      doc.addEventListener('keydown', handleKeyDown, true);
+      doc.addEventListener('keyup', handleKeyUp, true);
     }
 
     function init() {
