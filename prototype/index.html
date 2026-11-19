@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ARK PROTOTYPE // 自我ドロー×バグ敵タクティカル</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- トップバー：現在セクター・ターン・フローチャート進捗・コントロール -->
+    <header id="top-bar">
+      <div class="top-left">
+        <span class="app-badge">ARK // PROTOTYPE</span>
+        <span id="sector-label" class="sector-pill">SECTOR 1</span>
+        <span id="wave-title" class="wave-title">セクター1：廃棄工場エリア</span>
+        <span id="turn-label" class="turn-pill">TURN 1</span>
+      </div>
+      <div class="top-right">
+        <button id="speed-toggle-btn" class="btn btn-ghost" type="button">演出: 通常</button>
+        <button id="rules-btn" class="btn btn-ghost" type="button">仕様・操作説明</button>
+        <button id="restart-btn" class="btn btn-danger-outline" type="button">新規出撃</button>
+      </div>
+    </header>
+
+    <!-- フローチャート準拠のフェーズインジケータ -->
+    <nav id="phase-flow" aria-label="ターン進行フロー">
+      <span class="flow-step" data-step="DRAFT">0. 初期手札選択</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" data-step="draw">1. スキル抽出</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" data-step="PLAYER">2. アイテム / ターゲット選択</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" data-step="PLAYER_EXEC">3. プレイヤー実行</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" data-step="ENEMY">4. 敵フェーズ (ランダム/バグ)</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" data-step="SALVAGE">5. 勝利・自我回収</span>
+      <span class="flow-sep">|</span>
+      <span class="flow-step" data-step="DEFEAT">敗北</span>
+    </nav>
+
+    <!-- バトルフィールド：左に味方3機体、右に敵A・B・C -->
+    <main id="battlefield">
+      <section id="allies-panel" class="column-panel">
+        <div class="panel-header">
+          <h2>PLAYER UNITS // 味方機体＆自我データ</h2>
+          <span class="panel-hint">機体クリックで選択 / 技カードでターゲット変更</span>
+        </div>
+        <div id="allies-list" class="unit-list"></div>
+      </section>
+
+      <section id="enemies-panel" class="column-panel">
+        <div class="panel-header">
+          <h2>ENEMY UNITS // 敵A・B・C（完全ランダム行動）</h2>
+          <span class="panel-hint">クリックで選択中味方の攻撃対象に設定</span>
+        </div>
+        <div id="enemies-list" class="unit-list"></div>
+      </section>
+    </main>
+
+    <!-- アクションバー：アイテム・オーバークロックとコマンド実行 -->
+    <section id="action-bar">
+      <div class="action-meta">
+        <div id="selected-ally-banner" class="selected-banner">選択中: -</div>
+        <div id="status-banner" class="status-banner" aria-live="polite"></div>
+      </div>
+      <div class="action-controls">
+        <div id="item-buttons" class="item-buttons"></div>
+        <button id="execute-btn" class="btn btn-primary" type="button">▶ コマンド実行</button>
+      </div>
+    </section>
+
+    <!-- 戦闘ログ -->
+    <section id="log-panel">
+      <div class="panel-header">
+        <h2>BATTLE LOG // 戦闘ログ</h2>
+        <span class="panel-hint">ドロー・オーバークロック・ランダム標的・バグ自滅・永久ロストを記録</span>
+      </div>
+      <div id="battle-log" class="battle-log"></div>
+    </section>
+
+    <!-- 初期手札ドラフトモーダル -->
+    <div id="draft-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="draft-title">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div>
+            <h3 id="draft-title">INITIAL EGO DRAFT // 初期手札の選択</h3>
+            <p class="modal-desc">
+              初期機体 1 機で出撃します。ランダム提示された 6 つの「自我データ」から 3 つを選んで出撃してください。
+            </p>
+          </div>
+          <span id="draft-counter" class="turn-pill">選択中: 0 / 3</span>
+        </div>
+        <div id="draft-ally-preview" class="draft-ally-preview"></div>
+        <div id="draft-cards" class="draft-grid"></div>
+        <div class="modal-footer">
+          <button id="draft-reroll-btn" class="btn btn-ghost" type="button">候補を再抽選</button>
+          <button id="draft-confirm-btn" class="btn btn-primary" type="button" disabled>この手札で出撃 ▶</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- リミッター解除（オーバークロック）大技選択モーダル -->
+    <div id="overclock-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="overclock-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="overclock-modal-title">リミッター解除 // 発動する★大技を選択</h3>
+          <button id="overclock-cancel-btn" class="btn btn-ghost" type="button">閉じる</button>
+        </div>
+        <p class="modal-desc">
+          選択した自我の「本来の実力（★大技）」を確定装填し、さらに出力を1.35倍に引き上げます。
+        </p>
+        <div id="overclock-options" class="overclock-options"></div>
+      </div>
+    </div>
+
+    <!-- 勝利リザルト：敵バックアップ自我の回収・デッキ組み込みパネル -->
+    <div id="salvage-panel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="salvage-title">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div>
+            <h3 id="salvage-title">SECTOR CLEAR // 敵バックアップ自我の回収</h3>
+            <p id="salvage-subtitle" class="modal-desc">撃破した敵の自我データを味方機体へ組み込むか選択してください（各機体最大5スロット）。</p>
+          </div>
+          <div class="salvage-header-actions">
+            <button id="salvage-victory-btn" class="btn btn-accent hidden" type="button">制覇リザルトへ</button>
+            <button id="salvage-next-btn" class="btn btn-primary" type="button">次のセクターへ出撃 ▶</button>
+          </div>
+        </div>
+        <div class="salvage-layout">
+          <div class="salvage-col">
+            <h4>回収された敵バックアップ自我</h4>
+            <div id="salvage-pool-list" class="salvage-pool-list"></div>
+          </div>
+          <div class="salvage-col">
+            <h4>味方機体の搭載自我デッキ（確認・整理）</h4>
+            <div id="salvage-allies-decks" class="salvage-allies-decks"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ゲーム終了（敗北・セクター4制覇）モーダル -->
+    <div id="result-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="result-title">MISSION RESULT</h3>
+        </div>
+        <div id="result-summary" class="result-summary"></div>
+        <h4>永久ロスト記録（機体＋インストール済み自我）</h4>
+        <div id="result-lost-list" class="result-lost-list"></div>
+        <div class="modal-footer">
+          <button id="result-endless-btn" class="btn btn-accent hidden" type="button">エンドレス領域（セクター5〜）へ続行</button>
+          <button id="result-restart-btn" class="btn btn-primary" type="button">新規出撃</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 仕様・操作説明モーダル -->
+    <div id="rules-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="rules-title">プロトタイプ仕様・補完ルール</h3>
+          <button id="rules-close-btn" class="btn btn-ghost" type="button">閉じる</button>
+        </div>
+        <div class="rules-body">
+          <ul>
+            <li><strong>0. 初期手札選択 &amp; 単機出撃:</strong> ゲーム開始時、初期機体 1 体（ARK-01）に載せる自我データを、ランダム提示された 6 候補から 3 つ自分で選びます。</li>
+            <li><strong>1. ドロー:</strong> ターン開始時、生存中の味方機体ごとに搭載された「自我データ」から1つの技がランダムドローされます（15%で偶発★大技、ノイズ自我を引くと手札事故）。</li>
+            <li><strong>2. アイテム・オーバークロック:</strong> リミッター解除セルを使うと、搭載自我の中から好きな「本来の実力（★大技）」を確定装填＋威力1.35倍にできます。再ドロー・出力ブースター・修復ゲルも使用可能。</li>
+            <li><strong>3. ターゲット選択 &amp; 実行:</strong> 味方ごとに敵A・B・C（支援技は味方）を選択して「コマンド実行」。敵を全滅させると敵フェーズを飛ばして自我回収へ進みます。</li>
+            <li><strong>4. エネミー・フェーズ（バグ＆ランダム）:</strong> 敵は誰を狙うか・何の技を使うかが完全ランダムです。味方1点集中で危険に陥ることも、バグ度に応じて敵が「何もない空間」を殴って反動自滅・誤射することもあります。</li>
+            <li><strong>5. 敵の味方化 &amp; 永久ロスト:</strong> 敵を撃破すると 25% の低確率で味方として加入します（最大 3 体まで、次ターンから行動）。逆に味方の HP が 0 になると<strong>機体と搭載自我すべてが永久ロスト</strong>します。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/data.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
