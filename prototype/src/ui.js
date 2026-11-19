@@ -50,6 +50,7 @@
       selectedAllyBanner: doc.getElementById('selected-ally-banner'),
       statusBanner: doc.getElementById('status-banner'),
       itemButtons: doc.getElementById('item-buttons'),
+      emergencyOcBtn: doc.getElementById('emergency-oc-btn'),
       executeBtn: doc.getElementById('execute-btn'),
       logToggleBtn: doc.getElementById('log-toggle-btn'),
       logToggleIcon: doc.getElementById('log-toggle-icon'),
@@ -64,6 +65,7 @@
       draftConfirmBtn: doc.getElementById('draft-confirm-btn'),
       overclockModal: doc.getElementById('overclock-modal'),
       overclockModalTitle: doc.getElementById('overclock-modal-title'),
+      overclockModalDesc: doc.getElementById('overclock-modal-desc'),
       overclockOptions: doc.getElementById('overclock-options'),
       overclockCancelBtn: doc.getElementById('overclock-cancel-btn'),
       salvagePanel: doc.getElementById('salvage-panel'),
@@ -87,6 +89,7 @@
     let instantMode = false;
     let isBusy = false;
     let isLogOpen = false;
+    let overclockMode = 'item';
     let flowOverride = null;
     let statusMessage = '';
     let activeFlashes = {};
@@ -228,15 +231,21 @@
             const boxClasses = ['skill-box'];
             if (action.isUltimate) {
               boxClasses.push('is-ultimate');
+            } else if (action.isEmptySlot) {
+              boxClasses.push('is-empty-slot');
             } else if (skill.isNoise) {
               boxClasses.push('is-noise');
             }
 
             const badges = [];
-            if (action.overclocked) {
+            if (action.emergencyOverclocked) {
+              badges.push('<span class="status-tag tag-lost">非常OC</span>');
+            } else if (action.overclocked) {
               badges.push('<span class="status-tag tag-vuln">OVERCLOCK</span>');
             } else if (action.isUltimate) {
               badges.push('<span class="status-tag tag-vuln">偶発★大技</span>');
+            } else if (action.isEmptySlot) {
+              badges.push('<span class="status-tag tag-defeated">空き枠</span>');
             } else if (skill.isNoise) {
               badges.push('<span class="status-tag tag-lost">手札事故</span>');
             }
@@ -298,21 +307,28 @@
               '</div>';
           }
 
-          const drawChance = ally.egos.length > 0 ? Math.round(100 / ally.egos.length) : 0;
+          const slotChance = Math.round(100 / data.CONFIG.MAX_EGOS_PER_ALLY);
           const isOpen = expandedEgoAllies.has(ally.id) ? ' open' : '';
+          const egoRows = ally.egos.map(function (ego) {
+            return (
+              '<li><strong>' + escapeHtml(ego.name) + '</strong>：通常[' +
+              escapeHtml(ego.normalSkill.name) + '] / 大技[' +
+              escapeHtml(ego.ultimateSkill.name) + ']</li>'
+            );
+          });
+          for (let sIdx = ally.egos.length; sIdx < data.CONFIG.MAX_EGOS_PER_ALLY; sIdx += 1) {
+            egoRows.push(
+              '<li class="ego-empty-row">[空き枠] ' +
+              escapeHtml(data.EMPTY_SLOT_SKILL.name) +
+              '（' + data.EMPTY_SLOT_SKILL.power + 'ダメ）</li>'
+            );
+          }
+
           const egoListHtml =
             '<details class="ego-details" data-ally-egos="' + escapeHtml(ally.id) + '"' + isOpen + '>' +
-              '<summary>搭載自我 (' + ally.egos.length + '/' + data.CONFIG.MAX_EGOS_PER_ALLY + '・各約' + drawChance + '%)</summary>' +
+              '<summary>搭載自我 (' + ally.egos.length + '/' + data.CONFIG.MAX_EGOS_PER_ALLY + '・各枠' + slotChance + '% / 空き枠は基礎打撃)</summary>' +
               '<ul class="ego-mini-list">' +
-                ally.egos
-                  .map(function (ego) {
-                    return (
-                      '<li><strong>' + escapeHtml(ego.name) + '</strong>：通常[' +
-                      escapeHtml(ego.normalSkill.name) + '] / 大技[' +
-                      escapeHtml(ego.ultimateSkill.name) + ']</li>'
-                    );
-                  })
-                  .join('') +
+                egoRows.join('') +
               '</ul>' +
             '</details>';
 
@@ -481,6 +497,22 @@
         .join('');
 
       els.executeBtn.disabled = !canAct;
+
+      if (selectedAlly) {
+        const ocCost = engine.getEmergencyOverclockCost(selectedAlly);
+        const alreadyOc = Boolean(selectedAlly.turnAction && selectedAlly.turnAction.overclocked);
+        const canEmergencyOc =
+          canAct &&
+          Boolean(selectedAlly.turnAction) &&
+          !alreadyOc &&
+          selectedAlly.egos.length > 0 &&
+          selectedAlly.hp > ocCost;
+        els.emergencyOcBtn.textContent = '⚠ 非常解除 (-' + ocCost + 'HP)';
+        els.emergencyOcBtn.disabled = !canEmergencyOc;
+      } else {
+        els.emergencyOcBtn.textContent = '⚠ 非常解除';
+        els.emergencyOcBtn.disabled = true;
+      }
     }
 
     function renderBattleLog() {
@@ -723,16 +755,31 @@
       renderResultModal();
     }
 
-    function openOverclockModal(ally) {
-      els.overclockModalTitle.textContent =
-        'リミッター解除 [' + ally.code + ' ' + ally.name + '] // 発動する★大技を選択';
+    function openOverclockModal(ally, mode) {
+      overclockMode = mode === 'emergency' ? 'emergency' : 'item';
+      const isEmergency = overclockMode === 'emergency';
+      const ocCost = engine.getEmergencyOverclockCost(ally);
+      const multLabel = isEmergency
+        ? data.CONFIG.EMERGENCY_OC_POWER_MULTIPLIER.toFixed(2)
+        : data.CONFIG.OVERCLOCK_POWER_MULTIPLIER.toFixed(2);
+
+      els.overclockModalTitle.textContent = isEmergency
+        ? '非常オーバークロック [' + ally.code + ' ' + ally.name + '] // HP ' + ocCost + ' 消費して★大技発動'
+        : 'リミッター解除 [' + ally.code + ' ' + ally.name + '] // 発動する★大技を選択';
+      els.overclockModalDesc.textContent = isEmergency
+        ? 'アイテムを使わずHP ' + ocCost + '（最大HPの25%）を代償に★大技を強制装填し、出力を ' + multLabel + ' 倍にします。'
+        : '選択した自我の「本来の実力（★大技）」を確定装填し、さらに出力を ' + multLabel + ' 倍に引き上げます。';
+
       els.overclockOptions.innerHTML = ally.egos
         .map(function (ego, idx) {
           const ult = ego.ultimateSkill;
+          const suffix = isEmergency
+            ? ' ＋ HP ' + ocCost + ' 消費 / 全効果 ' + multLabel + ' 倍補正'
+            : ' ＋ 全効果 ' + multLabel + ' 倍補正';
           return (
             '<button type="button" class="overclock-option-card" data-overclock-index="' + idx + '">' +
               '<div><strong>' + escapeHtml(ult.name) + '</strong> （自我: ' + escapeHtml(ego.name) + '）</div>' +
-              '<div class="skill-desc">' + escapeHtml(ult.description) + ' ＋ 全効果1.35倍補正</div>' +
+              '<div class="skill-desc">' + escapeHtml(ult.description) + suffix + '</div>' +
             '</button>'
           );
         })
@@ -937,13 +984,25 @@
         }
 
         if (itemId === 'overclock') {
-          openOverclockModal(selectedAlly);
+          openOverclockModal(selectedAlly, 'item');
           return;
         }
 
         const res = engine.useItem(state, itemId, selectedAlly.id);
         setStatus(res.ok ? res.message : res.error);
         render();
+      });
+
+      // 非常オーバークロックボタン
+      els.emergencyOcBtn.addEventListener('click', function () {
+        if (isBusy || state.phase !== 'PLAYER') {
+          return;
+        }
+        const selectedAlly = ensureSelectedAlly();
+        if (!selectedAlly) {
+          return;
+        }
+        openOverclockModal(selectedAlly, 'emergency');
       });
 
       // オーバークロック大技選択
@@ -958,7 +1017,9 @@
         if (!selectedAlly) {
           return;
         }
-        const res = engine.useItem(state, 'overclock', selectedAlly.id, { egoIndex: egoIndex });
+        const res = overclockMode === 'emergency'
+          ? engine.useEmergencyOverclock(state, selectedAlly.id, { egoIndex: egoIndex })
+          : engine.useItem(state, 'overclock', selectedAlly.id, { egoIndex: egoIndex });
         setStatus(res.ok ? res.message : res.error);
         render();
       });

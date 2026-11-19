@@ -122,7 +122,7 @@ test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・
   assert.equal(ArkEngine.rerollStarterDraft(state).ok, false);
 });
 
-test('2. スキルドローは搭載自我のみから選ばれ、ロスト済み機体はドローしない', () => {
+test('2. 5枠固定ドロー：搭載自我・ロスト除外・空き枠（基礎打撃）と再ドロー復帰', () => {
   const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'junk09']);
   const ally2 = pushTestAlly(state, 'SUB-01', '鹵獲ドローン', 70, ['ego_berserker', 'ego_sniper']);
   const ally3 = pushTestAlly(state, 'SUB-02', '鹵獲タレット', 80, ['ego_fortress', 'ego_leech']);
@@ -132,7 +132,7 @@ test('2. スキルドローは搭載自我のみから選ばれ、ロスト済�
   ally2.hp = 0;
   ally2.egos = [];
 
-  ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.99, 0.67, 0.99]));
+  ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.99, 0.25, 0.99]));
 
   assert.ok(state.allies[0].turnAction);
   assert.equal(
@@ -145,16 +145,35 @@ test('2. スキルドローは搭載自我のみから選ばれ、ロスト済�
     ally3.egos.some((e) => e.id === ally3.turnAction.egoId),
     true
   );
+
+  // 5枠固定リールで空き枠 (slot 4 >= 3) を引くと弱い基礎打撃(8ダメ)になる
+  ArkEngine.drawTurnSkills(state, createSeqRng([0.85, 0.0, 0.99]));
+  assert.equal(state.allies[0].turnAction.isEmptySlot, true);
+  assert.equal(state.allies[0].turnAction.egoIndex, -1);
+  assert.equal(state.allies[0].turnAction.skill.id, ArkData.EMPTY_SLOT_SKILL.id);
+  assert.equal(state.allies[0].turnAction.skill.power, 8);
+
+  // 空き枠を引いた状態で再ドローすると搭載済み自我から引き直せる
+  const rerollFromEmpty = ArkEngine.useItem(
+    state,
+    'reroll',
+    state.allies[0].id,
+    {},
+    createSeqRng([0.0, 0.99])
+  );
+  assert.equal(rerollFromEmpty.ok, true);
+  assert.equal(state.allies[0].turnAction.isEmptySlot, false);
+  assert.equal(state.allies[0].turnAction.egoId, 'vanguard_blade');
 });
 
-test('3. アイテム4種（overclock / reroll / amp / heal）とロスト機体拒否が機能する', () => {
+test('3. アイテム4種（回復弱体化）＋非常オーバークロックが機能する', () => {
   const state = createDraftedState(
     ['vanguard_blade', 'aegis_core', 'junk09'],
-    createSeqRng([0.8, 0.9], 0.9)
+    createSeqRng([0.45, 0.9], 0.9)
   );
   const ally0 = state.allies[0];
   const ally1 = pushTestAlly(state, 'SUB-01', '鹵獲ジャマー', 65, ['ego_scrambler', 'ego_spark']);
-  ArkEngine.drawTurnSkills(state, createSeqRng([0.8, 0.9, 0.1, 0.9]));
+  ArkEngine.drawTurnSkills(state, createSeqRng([0.45, 0.9, 0.1, 0.9]));
 
   // ally0 は index 2 (junk09) を引いている想定
   assert.equal(ally0.turnAction.egoId, 'junk09');
@@ -164,6 +183,7 @@ test('3. アイテム4種（overclock / reroll / amp / heal）とロスト機体
   const ocRes = ArkEngine.useItem(state, 'overclock', ally0.id, { egoIndex: 2 });
   assert.equal(ocRes.ok, true);
   assert.equal(ally0.turnAction.overclocked, true);
+  assert.equal(ally0.turnAction.emergencyOverclocked, false);
   assert.equal(ally0.turnAction.isUltimate, true);
   assert.equal(ally0.turnAction.skill.id, 'junk09_u');
   assert.equal(ally0.turnAction.powerMultiplier, ArkData.CONFIG.OVERCLOCK_POWER_MULTIPLIER);
@@ -188,11 +208,31 @@ test('3. アイテム4種（overclock / reroll / amp / heal）とロスト機体
   assert.equal(rerollRes.ok, true);
   assert.notEqual(ally1.turnAction.egoId, prevEgoId);
 
-  // heal で HP 回復
+  // heal で HP 回復（弱体化後の22回復）
+  assert.equal(ArkData.CONFIG.HEAL_ITEM_AMOUNT, 22);
   ally1.hp = 20;
   const healRes = ArkEngine.useItem(state, 'heal', ally1.id);
   assert.equal(healRes.ok, true);
-  assert.equal(ally1.hp, 20 + ArkData.CONFIG.HEAL_ITEM_AMOUNT);
+  assert.equal(ally1.hp, 42);
+
+  // 非常オーバークロック：アイテム不要でHP25%消費し★大技(1.45倍)を強制装填
+  const ocItemsBefore = state.items.overclock;
+  const cost = ArkEngine.getEmergencyOverclockCost(ally1); // ceil(65 * 0.25) = 17
+  assert.equal(cost, 17);
+  const emRes = ArkEngine.useEmergencyOverclock(state, ally1.id, { egoIndex: 1 });
+  assert.equal(emRes.ok, true);
+  assert.equal(state.items.overclock, ocItemsBefore);
+  assert.equal(ally1.hp, 42 - cost);
+  assert.equal(ally1.turnAction.emergencyOverclocked, true);
+  assert.equal(ally1.turnAction.overclocked, true);
+  assert.equal(ally1.turnAction.skill.id, 'ego_spark_u');
+  assert.equal(ally1.turnAction.powerMultiplier, ArkData.CONFIG.EMERGENCY_OC_POWER_MULTIPLIER);
+
+  // 二重非常解除は拒否、HP不足も拒否
+  assert.equal(ArkEngine.useEmergencyOverclock(state, ally1.id, { egoIndex: 0 }).ok, false);
+  ally1.turnAction.overclocked = false;
+  ally1.hp = cost; // 残HP1以上必要なため同額以下は拒否
+  assert.equal(ArkEngine.useEmergencyOverclock(state, ally1.id, { egoIndex: 0 }).ok, false);
 
   // ロスト機体には使用不可
   ally1.lost = true;
@@ -252,15 +292,15 @@ test('5. プレイヤー・フェーズで敵を全滅させたら敵フェー�
   assert.equal(enemySkip.ok, false);
 });
 
-test('6. ハッキング連動・乗っ取り同期（バグ度/論理爆弾による加入率上昇・上限・左右反転・自滅撃破加入）', () => {
-  // 6-0: getEnemyRecruitChance の計算検証（基本 + バグ度 + 論理爆弾ボーナス + 上限70%）
+test('6. ハッキング連動・乗っ取り同期（引き下げ後加入率・上限45%・左右反転・自滅撃破加入）', () => {
+  // 6-0: getEnemyRecruitChance の計算検証（基本5% + バグ度*0.25% + 論理爆弾10% + 上限45%）
   {
     const dummy = { bugRate: 24, logicBomb: false };
-    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(dummy) - 0.216) < 0.0001);
+    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(dummy) - 0.11) < 0.0001);
 
     dummy.bugRate = 60;
     dummy.logicBomb = true;
-    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(dummy) - 0.51) < 0.0001);
+    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(dummy) - 0.3) < 0.0001);
 
     dummy.bugRate = 200;
     assert.equal(ArkEngine.getEnemyRecruitChance(dummy), ArkData.CONFIG.ENEMY_RECRUIT_MAX_CHANCE);
@@ -274,10 +314,10 @@ test('6. ハッキング連動・乗っ取り同期（バグ度/論理爆弾に�
       e.hp = 10;
     });
 
-    // enemyA: chance ~21.6% -> 0.10 で加入(2体目)
-    // enemyB: chance ~24.0% -> 0.50 で非加入
-    // enemyC: chance ~20.0% -> 0.05 で加入(3体目)
-    const res = ArkEngine.executePlayerPhase(state, createSeqRng([0.1, 0.5, 0.05], 0.9));
+    // enemyA: chance 11.0% -> 0.05 で加入(2体目)
+    // enemyB: chance 12.5% -> 0.50 で非加入
+    // enemyC: chance 10.0% -> 0.05 で加入(3体目)
+    const res = ArkEngine.executePlayerPhase(state, createSeqRng([0.05, 0.5, 0.05], 0.9));
     assert.equal(res.ok, true);
     assert.equal(state.allies.length, 3);
     assert.equal(res.events.filter((e) => e.type === 'enemy_recruited').length, 2);
@@ -302,7 +342,7 @@ test('6. ハッキング連動・乗っ取り同期（バグ度/論理爆弾に�
     assert.equal(state.allies.length, 3);
   }
 
-  // 6-B: 論理爆弾起爆を伴うバグ自滅撃破時に +15% ボーナスが乗って加入し、次ターンからドローする
+  // 6-B: 論理爆弾起爆を伴うバグ自滅撃破時に +10% ボーナスが乗って加入し、次ターンからドローする
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
     state.phase = 'ENEMY';
@@ -310,10 +350,10 @@ test('6. ハッキング連動・乗っ取り同期（バグ度/論理爆弾に�
     state.enemies[0].logicBomb = true;
     state.enemies[0].hp = 25; // 反動10では生存→論理爆弾22で撃破
 
-    // chance = 0.12 + 100*0.004 + 0.15 = 0.67 (ボーナスなしなら0.52)
-    // recruit rng=0.60 を使い、論理爆弾ボーナス(+15%)が乗っている場合のみ加入成功する境界で確認
+    // chance = min(0.45, 0.05 + 100*0.0025 + 0.10) = 0.40 (ボーナスなしなら0.30)
+    // recruit rng=0.35 を使い、論理爆弾ボーナス(+10%)が乗っている場合のみ加入成功する境界で確認
     const rng = createSeqRng([
-      0.0, 0.0, 0.1, 0.1, 0.6,
+      0.0, 0.0, 0.1, 0.1, 0.35,
       0.0, 0.99, 0.0,
       0.0, 0.99, 0.0
     ], 0.9);
@@ -542,7 +582,14 @@ test('11. 静的整合性チェック：HTML/UI の ID 一致と全ドットア�
   const uiIds = [...uiJs.matchAll(/getElementById\('([^']+)'\)/g)].map((m) => m[1]);
 
   assert.ok(uiIds.length > 0);
-  ['log-toggle-btn', 'log-toggle-icon', 'log-count-badge', 'log-latest-preview'].forEach((id) => {
+  [
+    'log-toggle-btn',
+    'log-toggle-icon',
+    'log-count-badge',
+    'log-latest-preview',
+    'emergency-oc-btn',
+    'overclock-modal-desc'
+  ].forEach((id) => {
     assert.equal(uiIds.includes(id), true, `ui.js に ${id} の参照がありません`);
   });
   uiIds.forEach((id) => {

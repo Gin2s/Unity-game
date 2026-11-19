@@ -14,22 +14,24 @@
     MAX_EGOS_PER_ALLY: 5,
     DRAFT_OFFER_COUNT: 6,
     DRAFT_PICK_COUNT: 3,
-    ENEMY_RECRUIT_BASE_CHANCE: 0.12,
-    ENEMY_RECRUIT_BUG_FACTOR: 0.004,
-    ENEMY_RECRUIT_LOGIC_BOMB_BONUS: 0.15,
-    ENEMY_RECRUIT_MAX_CHANCE: 0.7,
+    ENEMY_RECRUIT_BASE_CHANCE: 0.05,
+    ENEMY_RECRUIT_BUG_FACTOR: 0.0025,
+    ENEMY_RECRUIT_LOGIC_BOMB_BONUS: 0.1,
+    ENEMY_RECRUIT_MAX_CHANCE: 0.45,
     RECRUIT_HP_RATIO: 0.7,
     RECRUIT_INITIAL_SHIELD: 10,
     OVERCLOCK_POWER_MULTIPLIER: 1.35,
+    EMERGENCY_OC_HP_COST_RATIO: 0.25,
+    EMERGENCY_OC_POWER_MULTIPLIER: 1.45,
     AMP_POWER_MULTIPLIER: 1.6,
     VULNERABLE_MULTIPLIER: 1.35,
-    HEAL_ITEM_AMOUNT: 35,
+    HEAL_ITEM_AMOUNT: 22,
     NATURAL_ULTIMATE_CHANCE: 0.15,
     GLITCH_VOID_RATIO: 0.65,
     VOID_RECOIL_CHANCE: 0.7,
     LOGIC_BOMB_DAMAGE: 22,
-    BETWEEN_WAVE_HEAL_RATIO: 0.15,
-    MAX_SHIELD: 50,
+    BETWEEN_WAVE_HEAL_RATIO: 0.1,
+    MAX_SHIELD: 35,
     MIN_BUG_RATE: 15,
     MAX_BUG_RATE: 85,
     BOSS_WAVE: 4
@@ -37,6 +39,25 @@
 
   // 初期ドラフトで序盤から出るとバランスが崩壊する後半・ボス級自我は除外する
   const DRAFT_EXCLUDED_EGO_IDS = ['ego_ark_zero', 'ego_executioner', 'ego_sentinel', 'ego_mirror'];
+
+  // 自我スロットが埋まっていない空き枠を引いたときに出る弱い攻撃（強い手札のみの固定化を防ぐ）
+  const EMPTY_SLOT_SKILL = {
+    id: 'empty_slot_strike',
+    name: '基礎打撃（空き枠）',
+    type: 'attack',
+    targetType: 'single_enemy',
+    power: 8,
+    shield: 0,
+    heal: 0,
+    bugDelta: 0,
+    vulnerableTurns: 0,
+    applyLogicBomb: false,
+    ignoreShield: false,
+    isNoise: true,
+    isEmptySlot: true,
+    isUltimate: false,
+    description: '【未搭載枠】自我が入っていないスロット。敵1体にわずか8ダメージ。回収した自我で枠を埋めよう。'
+  };
 
   // アイテム定義（プレイヤー・フェーズで任意に使用可能）
   const ITEMS = {
@@ -68,9 +89,9 @@
       id: 'heal',
       name: '緊急修復ゲル',
       shortName: '修復ゲル',
-      initialCount: 2,
+      initialCount: 1,
       waveReward: 1,
-      description: '生存中の味方1機のHPを35回復する（永久ロストした機体には使用不可）。'
+      description: '生存中の味方1機のHPを22回復する（永久ロストした機体には使用不可）。'
     }
   };
 
@@ -129,15 +150,15 @@
         type: 'support',
         targetType: 'single_ally',
         power: 0,
-        shield: 20,
-        heal: 6,
+        shield: 15,
+        heal: 0,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: false,
-        description: '味方1機にシールド+20、HP+6。'
+        description: '味方1機にシールド+15。'
       },
       ultimateSkill: {
         id: 'aegis_core_u',
@@ -145,15 +166,15 @@
         type: 'support',
         targetType: 'all_allies',
         power: 0,
-        shield: 26,
-        heal: 14,
+        shield: 22,
+        heal: 8,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: true,
-        description: '生存中の味方全体にシールド+26、HP+14。'
+        description: '生存中の味方全体にシールド+22、HP+8。'
       }
     },
     junk09: {
@@ -324,15 +345,15 @@
         type: 'support',
         targetType: 'single_ally',
         power: 0,
-        shield: 8,
-        heal: 22,
+        shield: 4,
+        heal: 14,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: false,
-        description: '味方1機のHP+22、シールド+8。'
+        description: '味方1機のHP+14、シールド+4。'
       },
       ultimateSkill: {
         id: 'repair_daemon_u',
@@ -340,15 +361,15 @@
         type: 'support',
         targetType: 'all_allies',
         power: 0,
-        shield: 18,
-        heal: 30,
+        shield: 10,
+        heal: 20,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: true,
-        description: '生存中の味方全体のHP+30、シールド+18。'
+        description: '生存中の味方全体のHP+20、シールド+10。'
       }
     },
     logic_weaver: {
@@ -521,15 +542,15 @@
         type: 'support',
         targetType: 'single_ally',
         power: 0,
-        shield: 28,
-        heal: 8,
+        shield: 20,
+        heal: 0,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: false,
-        description: '味方1機にシールド+28、HP+8。'
+        description: '味方1機にシールド+20。'
       },
       ultimateSkill: {
         id: 'ego_fortress_u',
@@ -537,15 +558,15 @@
         type: 'support',
         targetType: 'all_allies',
         power: 0,
-        shield: 36,
-        heal: 12,
+        shield: 28,
+        heal: 6,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: true,
-        description: '生存中の味方全体にシールド+36、HP+12。'
+        description: '生存中の味方全体にシールド+28、HP+6。'
       }
     },
     ego_sniper: {
@@ -638,15 +659,15 @@
         type: 'support',
         targetType: 'single_ally',
         power: 0,
-        shield: 8,
-        heal: 28,
+        shield: 4,
+        heal: 18,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: false,
-        description: '味方1機のHP+28、シールド+8。'
+        description: '味方1機のHP+18、シールド+4。'
       },
       ultimateSkill: {
         id: 'ego_leech_u',
@@ -654,15 +675,15 @@
         type: 'support',
         targetType: 'all_allies',
         power: 0,
-        shield: 16,
-        heal: 38,
+        shield: 10,
+        heal: 24,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: true,
-        description: '生存中の味方全体のHP+38、シールド+16。'
+        description: '生存中の味方全体のHP+24、シールド+10。'
       }
     },
     ego_corruptor: {
@@ -833,15 +854,15 @@
         type: 'support',
         targetType: 'single_ally',
         power: 0,
-        shield: 24,
-        heal: 14,
+        shield: 18,
+        heal: 8,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: false,
-        description: '味方1機にシールド+24、HP+14。'
+        description: '味方1機にシールド+18、HP+8。'
       },
       ultimateSkill: {
         id: 'ego_sentinel_u',
@@ -849,15 +870,15 @@
         type: 'support',
         targetType: 'all_allies',
         power: 0,
-        shield: 30,
-        heal: 30,
+        shield: 22,
+        heal: 18,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
         isNoise: false,
         isUltimate: true,
-        description: '生存中の味方全体にシールド+30、HP+30。'
+        description: '生存中の味方全体にシールド+22、HP+18。'
       }
     },
     ego_ark_zero: {
@@ -1195,6 +1216,7 @@
   return {
     CONFIG: CONFIG,
     DRAFT_EXCLUDED_EGO_IDS: DRAFT_EXCLUDED_EGO_IDS,
+    EMPTY_SLOT_SKILL: EMPTY_SLOT_SKILL,
     ITEMS: ITEMS,
     EGOS: EGOS,
     INITIAL_ALLIES: INITIAL_ALLIES,

@@ -282,7 +282,7 @@
   }
 
   /**
-   * 生存中の全味方機体について、搭載自我からこのターン使える技をランダムドローする
+   * 生存中の全味方機体について、全5スロット（空き枠は弱い基礎打撃）からランダムドローする
    */
   function drawTurnSkills(state, rng) {
     const randomFn = getRng(rng);
@@ -293,19 +293,49 @@
         return;
       }
 
-      const egoIndex = Math.floor(randomFn() * ally.egos.length);
-      const ego = ally.egos[egoIndex];
+      // 常に最大スロット数（5枠＝各20%）から引くことで、空き枠のまま強い自我を絞り込む戦法を防ぐ
+      const slotIndex = Math.floor(randomFn() * CONFIG.MAX_EGOS_PER_ALLY);
+
+      if (slotIndex >= ally.egos.length) {
+        const emptySkill = Object.assign({}, ArkData.EMPTY_SLOT_SKILL);
+        const targetId = resolveDefaultTarget(state, ally, emptySkill);
+
+        ally.turnAction = {
+          egoIndex: -1,
+          egoId: 'empty_slot',
+          egoName: '未搭載スロット',
+          skill: emptySkill,
+          isUltimate: false,
+          isEmptySlot: true,
+          overclocked: false,
+          emergencyOverclocked: false,
+          ampCount: 0,
+          powerMultiplier: 1,
+          targetId: targetId
+        };
+
+        appendLog(
+          state,
+          'draw',
+          ally.code + ' ' + ally.name + ' が [空き枠] から「' + emptySkill.name + '」をドロー 【未搭載スロット】'
+        );
+        return;
+      }
+
+      const ego = ally.egos[slotIndex];
       const isUltimate = randomFn() < CONFIG.NATURAL_ULTIMATE_CHANCE;
       const skill = isUltimate ? ego.ultimateSkill : ego.normalSkill;
       const targetId = resolveDefaultTarget(state, ally, skill);
 
       ally.turnAction = {
-        egoIndex: egoIndex,
+        egoIndex: slotIndex,
         egoId: ego.id,
         egoName: ego.name,
         skill: Object.assign({}, skill),
         isUltimate: isUltimate,
+        isEmptySlot: false,
         overclocked: false,
+        emergencyOverclocked: false,
         ampCount: 0,
         powerMultiplier: 1,
         targetId: targetId
@@ -433,7 +463,9 @@
       ally.turnAction.egoName = ego.name;
       ally.turnAction.skill = ultSkill;
       ally.turnAction.isUltimate = true;
+      ally.turnAction.isEmptySlot = false;
       ally.turnAction.overclocked = true;
+      ally.turnAction.emergencyOverclocked = false;
       ally.turnAction.powerMultiplier = Number(
         (ally.turnAction.powerMultiplier * CONFIG.OVERCLOCK_POWER_MULTIPLIER).toFixed(4)
       );
@@ -483,7 +515,9 @@
       ally.turnAction.egoName = nextEgo.name;
       ally.turnAction.skill = nextSkill;
       ally.turnAction.isUltimate = isUltimate;
+      ally.turnAction.isEmptySlot = false;
       ally.turnAction.overclocked = false;
+      ally.turnAction.emergencyOverclocked = false;
       ally.turnAction.targetId = nextTargetId;
 
       state.items[itemId] -= 1;
@@ -518,6 +552,106 @@
     }
 
     return { ok: false, error: '未対応のアイテムです。' };
+  }
+
+  /**
+   * 非常オーバークロックに必要なHPコストを返す（最大HPの25%切り上げ）
+   */
+  function getEmergencyOverclockCost(ally) {
+    if (!ally) {
+      return 0;
+    }
+    return Math.ceil(ally.maxHp * CONFIG.EMERGENCY_OC_HP_COST_RATIO);
+  }
+
+  /**
+   * 非常オーバークロック：アイテムを消費せず、現在HPを代償に★大技（1.45倍）を強制装填する
+   */
+  function useEmergencyOverclock(state, allyId, options) {
+    if (state.phase !== 'PLAYER') {
+      return { ok: false, error: '非常オーバークロックはプレイヤー・フェーズ中のみ実行できます。' };
+    }
+
+    const ally = state.allies.find(function (a) {
+      return a.id === allyId;
+    });
+    if (!ally || ally.lost || ally.hp <= 0) {
+      return { ok: false, error: '対象機体は永久ロスト済みのため使用できません。' };
+    }
+    if (!ally.turnAction) {
+      return { ok: false, error: '対象機体の今ターン行動が存在しません。' };
+    }
+    if (ally.turnAction.overclocked) {
+      return { ok: false, error: ally.code + ' はこのターンすでにリミッター解除済みです。' };
+    }
+    if (ally.egos.length === 0) {
+      return { ok: false, error: '搭載されている自我がありません。' };
+    }
+
+    const cost = getEmergencyOverclockCost(ally);
+    if (ally.hp <= cost) {
+      return {
+        ok: false,
+        error: '非常解除にはHPが ' + (cost + 1) + ' 以上必要です（現在HP ' + ally.hp + ' / 消費 ' + cost + '）。'
+      };
+    }
+
+    const opts = options || {};
+    let chosenIndex;
+    if (typeof opts.egoIndex === 'number') {
+      if (opts.egoIndex < 0 || opts.egoIndex >= ally.egos.length) {
+        return { ok: false, error: '指定された自我スロットが無効です。' };
+      }
+      chosenIndex = opts.egoIndex;
+    } else {
+      chosenIndex = pickBestUltimateEgoIndex(ally);
+    }
+
+    const ego = ally.egos[chosenIndex];
+    const ultSkill = Object.assign({}, ego.ultimateSkill);
+    const prevTargetId = ally.turnAction.targetId;
+    const nextTargetId = isTargetValidForSkill(state, ultSkill, prevTargetId)
+      ? prevTargetId
+      : resolveDefaultTarget(state, ally, ultSkill);
+
+    // 過負荷ダメージとしてシールドを介さず直接HPを消費する
+    ally.hp -= cost;
+
+    ally.turnAction.egoIndex = chosenIndex;
+    ally.turnAction.egoId = ego.id;
+    ally.turnAction.egoName = ego.name;
+    ally.turnAction.skill = ultSkill;
+    ally.turnAction.isUltimate = true;
+    ally.turnAction.isEmptySlot = false;
+    ally.turnAction.overclocked = true;
+    ally.turnAction.emergencyOverclocked = true;
+    ally.turnAction.powerMultiplier = Number(
+      (ally.turnAction.powerMultiplier * CONFIG.EMERGENCY_OC_POWER_MULTIPLIER).toFixed(4)
+    );
+    ally.turnAction.targetId = nextTargetId;
+
+    const msg =
+      '【非常オーバークロック】' +
+      ally.code +
+      ' がHP ' +
+      cost +
+      ' を代償にリミッター強制突破！ [' +
+      ego.name +
+      '] の「' +
+      ultSkill.name +
+      '」装填（出力 ' +
+      ally.turnAction.powerMultiplier.toFixed(2) +
+      'x / 残HP ' +
+      ally.hp +
+      '）';
+    appendLog(state, 'item', msg);
+    return {
+      ok: true,
+      hpCost: cost,
+      remainingHp: ally.hp,
+      egoIndex: chosenIndex,
+      message: msg
+    };
   }
 
   /**
@@ -1373,6 +1507,8 @@
     drawTurnSkills: drawTurnSkills,
     setAllyTarget: setAllyTarget,
     useItem: useItem,
+    getEmergencyOverclockCost: getEmergencyOverclockCost,
+    useEmergencyOverclock: useEmergencyOverclock,
     executePlayerPhase: executePlayerPhase,
     executeEnemyPhase: executeEnemyPhase,
     installSalvagedEgo: installSalvagedEgo,

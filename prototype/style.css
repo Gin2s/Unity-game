@@ -147,6 +147,25 @@ body {
   font-size: 11px;
 }
 
+.btn-emergency {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: var(--warning);
+  color: #fde68a;
+  padding: 9px 12px;
+}
+
+.btn-emergency:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: var(--danger);
+}
+
+.action-exec-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* --- フローチャート進捗バー --- */
 #phase-flow {
   display: flex;
@@ -515,6 +534,12 @@ body {
   border-style: dashed;
 }
 
+.skill-box.is-empty-slot {
+  border-color: var(--muted);
+  border-style: dashed;
+  background: rgba(139, 155, 180, 0.06);
+}
+
 .skill-head {
   display: flex;
   justify-content: space-between;
@@ -584,6 +609,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.ego-empty-row {
+  color: #64748b;
+  font-style: italic;
 }
 
 .enemy-meta-row {
