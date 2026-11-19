@@ -202,6 +202,8 @@
     const state = {
       wave: 1,
       waveTitle: waveInfo.title,
+      waveTheme: waveInfo.theme,
+      waveBgPath: waveInfo.bgPath,
       turn: 1,
       phase: 'DRAFT',
       campaignCleared: false,
@@ -1208,8 +1210,13 @@
         const newlyDefeated = [];
         targets.forEach(function (enemy) {
           const notes = [];
+          let hitDamage = 0;
+          let hitBugAdd = 0;
+          let hitLogicBomb = false;
+
           if (skill.power > 0) {
             const dmgResult = applyDamageToEnemy(enemy, skill.power * mult, skill.ignoreShield);
+            hitDamage = dmgResult.totalDamage;
             notes.push(dmgResult.totalDamage + 'ダメ');
             if (dmgResult.defeatedNow) {
               newlyDefeated.push(enemy);
@@ -1219,6 +1226,7 @@
             const bugAdd = Math.round((skill.bugDelta + bonuses.hackBugBonus) * mult);
             const beforeBug = enemy.bugRate;
             enemy.bugRate = Math.min(CONFIG.MAX_BUG_RATE, enemy.bugRate + bugAdd);
+            hitBugAdd = enemy.bugRate - beforeBug;
             notes.push('バグ度 ' + beforeBug + '%→' + enemy.bugRate + '%');
           }
           if (skill.vulnerableTurns > 0 && !enemy.defeated) {
@@ -1227,6 +1235,7 @@
           }
           if (skill.applyLogicBomb && !enemy.defeated) {
             enemy.logicBomb = true;
+            hitLogicBomb = true;
             notes.push('論理爆弾付与');
           }
           if (enemy.defeated) {
@@ -1237,6 +1246,9 @@
             enemyId: enemy.id,
             slot: enemy.slot,
             name: enemy.name,
+            damage: hitDamage,
+            bugAdd: hitBugAdd,
+            appliedLogicBomb: hitLogicBomb,
             defeated: enemy.defeated,
             notes: notes
           });
@@ -1255,8 +1267,20 @@
           type: 'ally_action',
           allyId: ally.id,
           skillName: skill.name,
+          skillType: skill.type,
+          isUltimate: Boolean(action.isUltimate),
           targetIds: targets.map(function (t) { return t.id; }),
           defeatedEnemyIds: hitDetails.filter(function (d) { return d.defeated; }).map(function (d) { return d.enemyId; }),
+          hits: hitDetails.map(function (d) {
+            return {
+              enemyId: d.enemyId,
+              slot: d.slot,
+              damage: d.damage,
+              bugAdd: d.bugAdd,
+              appliedLogicBomb: d.appliedLogicBomb,
+              defeated: d.defeated
+            };
+          }),
           text: text
         });
 
@@ -1280,6 +1304,7 @@
               enemyId: defeatedEnemy.id,
               instanceId: dropped.instanceId,
               partName: dropped.partName,
+              shortName: dropped.shortName,
               text: dropped.text
             });
           }
@@ -1302,21 +1327,27 @@
         }
 
         const buffDetails = [];
+        const buffItems = [];
         alliesToBuff.forEach(function (targetAlly) {
           const notes = [];
+          let healDone = 0;
+          let shieldDone = 0;
           if (skill.heal > 0) {
             const healAmt = Math.round(skill.heal * mult);
             const before = targetAlly.hp;
             targetAlly.hp = Math.min(targetAlly.maxHp, targetAlly.hp + healAmt);
-            notes.push('HP+' + (targetAlly.hp - before));
+            healDone = targetAlly.hp - before;
+            notes.push('HP+' + healDone);
           }
           if (skill.shield > 0) {
             const shieldAmt = Math.round(skill.shield * mult);
             const beforeS = targetAlly.shield;
             targetAlly.shield = Math.min(CONFIG.MAX_SHIELD, targetAlly.shield + shieldAmt);
-            notes.push('シールド+' + (targetAlly.shield - beforeS));
+            shieldDone = targetAlly.shield - beforeS;
+            notes.push('シールド+' + shieldDone);
           }
           buffDetails.push(targetAlly.code + ' (' + notes.join(', ') + ')');
+          buffItems.push({ allyId: targetAlly.id, heal: healDone, shield: shieldDone });
         });
 
         const text = ally.code + ' の「' + skill.name + '」→ ' + buffDetails.join(' / ');
@@ -1325,7 +1356,9 @@
           type: 'ally_support',
           allyId: ally.id,
           skillName: skill.name,
+          isUltimate: Boolean(action.isUltimate),
           targetIds: alliesToBuff.map(function (a) { return a.id; }),
+          buffs: buffItems,
           text: text
         });
       }
@@ -1471,6 +1504,7 @@
                 enemyId: enemy.id,
                 instanceId: dropped.instanceId,
                 partName: dropped.partName,
+                shortName: dropped.shortName,
                 text: dropped.text
               });
             }
@@ -1546,6 +1580,7 @@
                 enemyId: misfireTarget.id,
                 instanceId: droppedMisfire.instanceId,
                 partName: droppedMisfire.partName,
+                shortName: droppedMisfire.shortName,
                 text: droppedMisfire.text
               });
             }
@@ -1569,6 +1604,7 @@
                 enemyId: enemy.id,
                 instanceId: droppedSelf.instanceId,
                 partName: droppedSelf.partName,
+                shortName: droppedSelf.shortName,
                 text: droppedSelf.text
               });
             }
@@ -1888,6 +1924,8 @@
 
     const waveInfo = ArkData.createWaveEnemies(state.wave, randomFn);
     state.waveTitle = waveInfo.title;
+    state.waveTheme = waveInfo.theme;
+    state.waveBgPath = waveInfo.bgPath;
     state.enemies = waveInfo.enemies;
     state.phase = 'PLAYER';
 

@@ -11,7 +11,7 @@
     <!-- トップバー：現在セクター・ターン・フローチャート進捗・コントロール -->
     <header id="top-bar">
       <div class="top-left">
-        <span class="app-badge">ARK // PROTOTYPE</span>
+        <span class="app-badge">ARK // VISUAL PROTO</span>
         <span id="sector-label" class="sector-pill">SECTOR 1</span>
         <span id="wave-title" class="wave-title">セクター1：廃棄工場エリア</span>
         <span id="turn-label" class="turn-pill">TURN 1</span>
@@ -39,6 +39,27 @@
       <span class="flow-sep">|</span>
       <span class="flow-step" data-step="DEFEAT">敗北</span>
     </nav>
+
+    <!-- 横長バトルステージ：セクター別ドット背景＋透過スプライト対峙＋動的FX -->
+    <section id="battle-stage" class="battle-stage" aria-label="タクティカル・バトルステージ">
+      <div id="stage-bg" class="stage-bg"></div>
+      <div class="stage-atmosphere" aria-hidden="true">
+        <div class="stage-scanlines"></div>
+        <div class="stage-vignette"></div>
+        <div class="stage-particles"></div>
+      </div>
+      <div class="stage-hud-top">
+        <span id="stage-sector-tag" class="stage-hud-chip">CAM-01 // SEC-01</span>
+        <span id="stage-phase-tag" class="stage-hud-chip stage-phase-chip">STANDBY</span>
+      </div>
+      <div class="stage-arena">
+        <div id="stage-allies" class="stage-side stage-side-allies"></div>
+        <div id="stage-enemies" class="stage-side stage-side-enemies"></div>
+      </div>
+      <svg id="stage-fx-layer" class="stage-fx-layer" aria-hidden="true"></svg>
+      <div id="stage-popups" class="stage-popups" aria-hidden="true"></div>
+      <div id="stage-callout" class="stage-callout hidden" aria-hidden="true"></div>
+    </section>
 
     <!-- アクションバー：アイテム・オーバークロックとコマンド実行（上部固定配置） -->
     <section id="action-bar">
@@ -135,7 +156,7 @@
         <div class="modal-header">
           <div>
             <h3 id="salvage-title">SECTOR CLEAR // 敵バックアップ自我の回収</h3>
-            <p id="salvage-subtitle" class="modal-desc">撃破した敵の自我データを味方機体へ組み込むか選択してください（各機体最大5スロット）。</p>
+            <p id="salvage-subtitle" class="modal-desc">撃破した敵の自我データを味方機体へ組み込むか選択してください（初期3枠・改造パーツで最大6枠）。</p>
           </div>
           <div class="salvage-header-actions">
             <button id="salvage-victory-btn" class="btn btn-accent hidden" type="button">制覇リザルトへ</button>

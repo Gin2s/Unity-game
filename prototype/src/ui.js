@@ -42,6 +42,15 @@
       waveTitle: doc.getElementById('wave-title'),
       turnLabel: doc.getElementById('turn-label'),
       phaseFlow: doc.getElementById('phase-flow'),
+      battleStage: doc.getElementById('battle-stage'),
+      stageBg: doc.getElementById('stage-bg'),
+      stageSectorTag: doc.getElementById('stage-sector-tag'),
+      stagePhaseTag: doc.getElementById('stage-phase-tag'),
+      stageAllies: doc.getElementById('stage-allies'),
+      stageEnemies: doc.getElementById('stage-enemies'),
+      stageFxLayer: doc.getElementById('stage-fx-layer'),
+      stagePopups: doc.getElementById('stage-popups'),
+      stageCallout: doc.getElementById('stage-callout'),
       speedToggleBtn: doc.getElementById('speed-toggle-btn'),
       rulesBtn: doc.getElementById('rules-btn'),
       restartBtn: doc.getElementById('restart-btn'),
@@ -105,6 +114,7 @@
     let tickerMessage = '初期手札を選択して出撃してください。';
     let statusMessage = '';
     let activeFlashes = {};
+    let activeStageFx = null;
     let pendingReplace = null;
     const expandedEgoAllies = new Set();
     const draftSelection = new Set();
@@ -584,8 +594,10 @@
         lost: 'LOST!'
       };
       els.combatTicker.className = 'combat-ticker ticker-' + tickerKind;
+      els.combatTicker.title = tickerMessage;
       els.tickerBadge.textContent = badgeLabels[tickerKind] || 'LIVE';
       els.tickerText.textContent = tickerMessage;
+      els.tickerText.title = tickerMessage;
     }
 
     /**
@@ -902,6 +914,328 @@
         .join('');
     }
 
+    function getAimedEnemyIdsForSelectedAlly() {
+      const selectedAlly = ensureSelectedAlly();
+      if (state.phase !== 'PLAYER' || flowOverride || !selectedAlly || selectedAlly.lost || !selectedAlly.turnAction || !selectedAlly.turnAction.skill) {
+        return new Set();
+      }
+      const skill = selectedAlly.turnAction.skill;
+      if (skill.targetType === 'single_enemy' && selectedAlly.turnAction.targetId) {
+        return new Set([selectedAlly.turnAction.targetId]);
+      }
+      if (skill.targetType === 'all_enemies') {
+        return new Set(engine.getLivingEnemies(state).map(function (e) { return e.id; }));
+      }
+      return new Set();
+    }
+
+    /**
+     * バトルステージ上のユニット位置をもとにロックオン照準線・攻撃ビーム・ポップアップを同期描画する
+     */
+    function renderStageOverlayFx() {
+      if (!els.battleStage || !els.stageFxLayer || !els.stagePopups) {
+        return;
+      }
+      els.stageFxLayer.innerHTML = '';
+      els.stagePopups.innerHTML = '';
+      if (typeof els.battleStage.getBoundingClientRect !== 'function') {
+        return;
+      }
+
+      const stageRect = els.battleStage.getBoundingClientRect();
+      if (!stageRect || stageRect.width <= 0 || stageRect.height <= 0) {
+        return;
+      }
+
+      function getUnitPoint(unitId) {
+        const el = els.battleStage.querySelector('[data-stage-unit-id="' + unitId + '"] .stage-sprite-wrap');
+        if (!el || typeof el.getBoundingClientRect !== 'function') {
+          return null;
+        }
+        const r = el.getBoundingClientRect();
+        return {
+          x: r.left - stageRect.left + r.width / 2,
+          y: r.top - stageRect.top + r.height * 0.45,
+          topY: Math.max(24, r.top - stageRect.top - 10)
+        };
+      }
+
+      const svgNs = 'http://www.w3.org/2000/svg';
+      function appendSvgEl(tag, attrs) {
+        const node = doc.createElementNS(svgNs, tag);
+        Object.keys(attrs).forEach(function (k) {
+          node.setAttribute(k, String(attrs[k]));
+        });
+        els.stageFxLayer.appendChild(node);
+      }
+
+      // 通常待機中は選択中味方から照準先（敵または支援対象味方）へ破線ロックオン線を表示
+      if (!activeStageFx && state.phase === 'PLAYER' && !flowOverride) {
+        const selectedAlly = ensureSelectedAlly();
+        if (selectedAlly && !selectedAlly.lost && selectedAlly.turnAction && selectedAlly.turnAction.skill) {
+          const fromPt = getUnitPoint(selectedAlly.id);
+          const skill = selectedAlly.turnAction.skill;
+          if (fromPt) {
+            if (skill.targetType === 'single_enemy' || skill.targetType === 'all_enemies') {
+              getAimedEnemyIdsForSelectedAlly().forEach(function (enemyId) {
+                const toPt = getUnitPoint(enemyId);
+                if (toPt) {
+                  appendSvgEl('line', {
+                    x1: fromPt.x.toFixed(1),
+                    y1: fromPt.y.toFixed(1),
+                    x2: toPt.x.toFixed(1),
+                    y2: toPt.y.toFixed(1),
+                    class: 'stage-fx-aim'
+                  });
+                  appendSvgEl('circle', {
+                    cx: toPt.x.toFixed(1),
+                    cy: toPt.y.toFixed(1),
+                    r: 3.5,
+                    fill: 'rgba(140, 255, 255, 0.9)'
+                  });
+                }
+              });
+            } else if (skill.targetType === 'single_ally' && selectedAlly.turnAction.targetId && selectedAlly.turnAction.targetId !== selectedAlly.id) {
+              const allyPt = getUnitPoint(selectedAlly.turnAction.targetId);
+              if (allyPt) {
+                appendSvgEl('line', {
+                  x1: fromPt.x.toFixed(1),
+                  y1: fromPt.y.toFixed(1),
+                  x2: allyPt.x.toFixed(1),
+                  y2: allyPt.y.toFixed(1),
+                  class: 'stage-fx-aim',
+                  style: 'stroke: rgba(52, 211, 153, 0.78); filter: drop-shadow(0 0 4px rgba(52, 211, 153, 0.6));'
+                });
+                appendSvgEl('circle', {
+                  cx: allyPt.x.toFixed(1),
+                  cy: allyPt.y.toFixed(1),
+                  r: 3.5,
+                  fill: 'rgba(52, 211, 153, 0.9)'
+                });
+              }
+            }
+          }
+        }
+        return;
+      }
+
+      if (!activeStageFx) {
+        return;
+      }
+
+      // ビーム・アーク・着弾リング描画
+      (activeStageFx.beams || []).forEach(function (beam) {
+        const fromPt = getUnitPoint(beam.fromId);
+        if (!fromPt) {
+          return;
+        }
+        let toPt = null;
+        if (beam.toCenterVoid) {
+          toPt = {
+            x: stageRect.width * 0.48,
+            y: stageRect.height * 0.54
+          };
+        } else if (beam.toId) {
+          toPt = getUnitPoint(beam.toId);
+        }
+        if (!toPt) {
+          return;
+        }
+
+        if (beam.fromId === beam.toId) {
+          appendSvgEl('circle', {
+            cx: toPt.x.toFixed(1),
+            cy: toPt.y.toFixed(1),
+            r: 22,
+            class: 'stage-fx-beam',
+            stroke: beam.color || '#c084fc',
+            'stroke-width': beam.width || 3,
+            'stroke-dasharray': '5 3'
+          });
+        } else if (beam.curved) {
+          const midX = (fromPt.x + toPt.x) / 2;
+          const midY = Math.min(fromPt.y, toPt.y) - 34;
+          appendSvgEl('path', {
+            d: 'M ' + fromPt.x.toFixed(1) + ' ' + fromPt.y.toFixed(1) + ' Q ' + midX.toFixed(1) + ' ' + midY.toFixed(1) + ' ' + toPt.x.toFixed(1) + ' ' + toPt.y.toFixed(1),
+            class: 'stage-fx-beam',
+            stroke: beam.color || '#c084fc',
+            'stroke-width': beam.width || 3
+          });
+        } else {
+          appendSvgEl('line', {
+            x1: fromPt.x.toFixed(1),
+            y1: fromPt.y.toFixed(1),
+            x2: toPt.x.toFixed(1),
+            y2: toPt.y.toFixed(1),
+            class: 'stage-fx-beam',
+            stroke: beam.color || '#8cffff',
+            'stroke-width': beam.width || 3
+          });
+        }
+
+        appendSvgEl('circle', {
+          cx: toPt.x.toFixed(1),
+          cy: toPt.y.toFixed(1),
+          r: beam.width && beam.width >= 4 ? 12 : 8,
+          fill: 'none',
+          stroke: beam.color || '#8cffff',
+          'stroke-width': 2,
+          class: 'stage-fx-beam'
+        });
+      });
+
+      // ダメージ・バグ・回復・乗っ取りポップアップ配置
+      (activeStageFx.popups || []).forEach(function (pop) {
+        const pt = getUnitPoint(pop.unitId);
+        const div = doc.createElement('div');
+        div.className = 'stage-popup ' + (pop.variant || 'popup-dmg');
+        div.textContent = pop.text;
+        const leftPx = pt ? pt.x : stageRect.width * 0.5;
+        const topPx = (pt ? pt.topY : stageRect.height * 0.4) + (pop.offsetY || 0);
+        div.style.left = Math.round(leftPx) + 'px';
+        div.style.top = Math.max(8, Math.round(topPx)) + 'px';
+        els.stagePopups.appendChild(div);
+      });
+    }
+
+    /**
+     * 上部横長バトルステージ（背景・左右透過ドット機体・状態HUD）を描画する
+     */
+    function renderBattleStage() {
+      if (!els.battleStage) {
+        return;
+      }
+      const themeKey = state.waveTheme || 'factory';
+      if (doc.body && typeof doc.body.setAttribute === 'function') {
+        doc.body.setAttribute('data-sector-theme', themeKey);
+      }
+
+      if (els.stageBg) {
+        els.stageBg.style.backgroundImage = state.waveBgPath ? 'url("' + state.waveBgPath + '")' : '';
+      }
+
+      const themeMeta = (data.SECTOR_THEMES && data.SECTOR_THEMES[themeKey]) || {};
+      if (els.stageSectorTag) {
+        els.stageSectorTag.textContent = (themeMeta.camCode || 'CAM-01') + ' // ' + state.waveTitle;
+      }
+
+      const phaseCode = flowOverride || state.phase;
+      const phaseNames = {
+        DRAFT: 'INITIAL DRAFT',
+        PLAYER: 'PLAYER PHASE',
+        PLAYER_EXEC: 'EXECUTING COMMAND',
+        ENEMY: 'ENEMY PHASE // BUG',
+        SALVAGE: 'SECTOR CLEAR',
+        VICTORY: 'OPERATION COMPLETE',
+        DEFEAT: 'SIGNAL LOST'
+      };
+      if (els.stagePhaseTag) {
+        els.stagePhaseTag.textContent = phaseNames[phaseCode] || phaseCode;
+        els.stagePhaseTag.classList.toggle('is-enemy', phaseCode === 'ENEMY' || phaseCode === 'DEFEAT');
+      }
+
+      els.battleStage.classList.toggle('stage-shake', Boolean(activeStageFx && activeStageFx.shake));
+
+      if (els.stageCallout) {
+        if (activeStageFx && activeStageFx.callout) {
+          els.stageCallout.textContent = activeStageFx.callout.text;
+          els.stageCallout.className = 'stage-callout ' + (activeStageFx.callout.cls || '');
+        } else {
+          els.stageCallout.className = 'stage-callout hidden';
+          els.stageCallout.textContent = '';
+        }
+      }
+
+      const unitAnimMap = (activeStageFx && activeStageFx.unitAnimMap) || {};
+      const aimedIds = getAimedEnemyIdsForSelectedAlly();
+
+      if (els.stageAllies) {
+        els.stageAllies.innerHTML = state.allies
+          .map(function (ally) {
+            const isSelected = ally.id === selectedAllyId && !ally.lost;
+            const animCls = unitAnimMap[ally.id] ? ' ' + unitAnimMap[ally.id] : '';
+            const cls = [
+              'stage-unit',
+              'ally',
+              ally.lost ? 'lost' : 'alive selectable',
+              isSelected ? 'selected' : ''
+            ].join(' ') + animCls;
+            const hpPct = ally.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((ally.hp / ally.maxHp) * 100))) : 0;
+            const spriteCls = ally.flipIcon ? 'stage-sprite flipped' : 'stage-sprite';
+            const badgeHtml = ally.shield > 0
+              ? '<span class="stage-shd-pill">SHD+' + ally.shield + '</span>'
+              : (isSelected ? '<span class="stage-shd-pill">SEL</span>' : '<span></span>');
+
+            return (
+              '<div class="' + cls + '" data-stage-ally-id="' + escapeHtml(ally.id) + '" data-stage-unit-id="' + escapeHtml(ally.id) + '">' +
+                '<div class="stage-unit-hud">' +
+                  '<div class="stage-unit-hud-top">' +
+                    '<span class="stage-unit-code">' + escapeHtml(ally.code) + '</span>' +
+                    '<span class="stage-unit-hp-num">' + ally.hp + '/' + ally.maxHp + '</span>' +
+                  '</div>' +
+                  '<div class="stage-mini-bar">' +
+                    '<div class="stage-mini-fill' + (hpPct <= 35 ? ' low' : '') + '" style="width:' + hpPct + '%"></div>' +
+                  '</div>' +
+                  '<div class="stage-mini-badges">' + badgeHtml + '<span></span></div>' +
+                '</div>' +
+                '<div class="stage-sprite-wrap">' +
+                  '<div class="stage-shadow"></div>' +
+                  '<img class="' + spriteCls + '" src="' + escapeHtml(ally.iconPath || '') + '" alt="' + escapeHtml(ally.name) + '">' +
+                  (ally.lost ? '<span class="stage-unit-offline">LOST</span>' : '') +
+                '</div>' +
+              '</div>'
+            );
+          })
+          .join('');
+      }
+
+      if (els.stageEnemies) {
+        els.stageEnemies.innerHTML = state.enemies
+          .map(function (enemy) {
+            const isAimed = !enemy.defeated && aimedIds.has(enemy.id);
+            const animCls = unitAnimMap[enemy.id] ? ' ' + unitAnimMap[enemy.id] : '';
+            const cls = [
+              'stage-unit',
+              'enemy',
+              enemy.defeated ? 'dead' : 'alive selectable',
+              enemy.isBoss ? 'is-boss' : '',
+              !enemy.defeated && enemy.bugRate >= 45 ? 'high-bug' : '',
+              isAimed ? 'aimed' : ''
+            ].join(' ') + animCls;
+            const hpPct = enemy.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100))) : 0;
+
+            return (
+              '<div class="' + cls + '" data-stage-enemy-id="' + escapeHtml(enemy.id) + '" data-stage-unit-id="' + escapeHtml(enemy.id) + '">' +
+                '<div class="stage-unit-hud">' +
+                  '<div class="stage-unit-hud-top">' +
+                    '<span class="stage-unit-code">[' + escapeHtml(enemy.slot) + ']</span>' +
+                    '<span class="stage-unit-hp-num">' + enemy.hp + '/' + enemy.maxHp + '</span>' +
+                  '</div>' +
+                  '<div class="stage-mini-bar">' +
+                    '<div class="stage-mini-fill enemy" style="width:' + hpPct + '%"></div>' +
+                  '</div>' +
+                  '<div class="stage-mini-badges">' +
+                    '<span class="stage-bug-pill">BUG ' + enemy.bugRate + '%</span>' +
+                    (enemy.shield > 0
+                      ? '<span class="stage-shd-pill">S+' + enemy.shield + '</span>'
+                      : (enemy.logicBomb ? '<span class="stage-bug-pill">BOMB</span>' : '<span></span>')) +
+                  '</div>' +
+                '</div>' +
+                '<div class="stage-sprite-wrap">' +
+                  '<div class="stage-shadow"></div>' +
+                  (isAimed ? '<div class="stage-reticle"></div>' : '') +
+                  '<img class="stage-sprite" src="' + escapeHtml(enemy.iconPath || '') + '" alt="' + escapeHtml(enemy.name) + '">' +
+                  (enemy.defeated ? '<span class="stage-unit-offline">OFFLINE</span>' : '') +
+                '</div>' +
+              '</div>'
+            );
+          })
+          .join('');
+      }
+
+      renderStageOverlayFx();
+    }
+
     function render() {
       ensureSelectedAlly();
       const shownTurn = displayTurnOverride !== null ? displayTurnOverride : state.turn;
@@ -911,6 +1245,7 @@
       els.speedToggleBtn.textContent = instantMode ? '演出: 即時' : '演出: 通常';
 
       renderPhaseFlow();
+      renderBattleStage();
       renderActionBar();
       renderCombatTicker();
       renderAllies();
@@ -958,8 +1293,147 @@
       els.overclockModal.classList.add('hidden');
     }
 
+    function buildStageFxForEvent(ev) {
+      const fx = {
+        unitAnimMap: {},
+        beams: [],
+        popups: [],
+        callout: null,
+        shake: false
+      };
+
+      if (ev.type === 'ally_action') {
+        fx.unitAnimMap[ev.allyId] = 'stage-lunge-right';
+        const beamColor = ev.isUltimate ? '#facc15' : (ev.skillType === 'hack' ? '#8cffff' : '#38bdf8');
+        const beamWidth = ev.isUltimate ? 4 : 2.5;
+        (ev.targetIds || []).forEach(function (id) {
+          fx.unitAnimMap[id] = 'stage-hit';
+          fx.beams.push({ fromId: ev.allyId, toId: id, color: beamColor, width: beamWidth });
+        });
+        (ev.hits || []).forEach(function (hit) {
+          let offset = 0;
+          if (hit.damage > 0) {
+            fx.popups.push({
+              unitId: hit.enemyId,
+              text: '-' + hit.damage,
+              variant: ev.isUltimate ? 'popup-ult' : 'popup-dmg',
+              offsetY: offset
+            });
+            offset -= 16;
+          }
+          if (hit.bugAdd > 0) {
+            fx.popups.push({
+              unitId: hit.enemyId,
+              text: 'BUG +' + hit.bugAdd + '%',
+              variant: 'popup-hack',
+              offsetY: offset
+            });
+            offset -= 16;
+          }
+          if (hit.appliedLogicBomb) {
+            fx.popups.push({
+              unitId: hit.enemyId,
+              text: 'BOMB SET',
+              variant: 'popup-glitch',
+              offsetY: offset
+            });
+          }
+        });
+        if (ev.isUltimate) {
+          fx.callout = { text: '★ OVERCLOCK // ' + ev.skillName, cls: 'callout-ult' };
+          fx.shake = true;
+        }
+      } else if (ev.type === 'ally_support') {
+        fx.unitAnimMap[ev.allyId] = 'stage-support-pulse';
+        (ev.targetIds || []).forEach(function (id) {
+          fx.unitAnimMap[id] = 'stage-support-pulse';
+          if (id !== ev.allyId) {
+            fx.beams.push({ fromId: ev.allyId, toId: id, color: '#34d399', width: 2.5 });
+          }
+        });
+        (ev.buffs || []).forEach(function (b) {
+          let offset = 0;
+          if (b.heal > 0) {
+            fx.popups.push({ unitId: b.allyId, text: '+' + b.heal + ' HP', variant: 'popup-heal', offsetY: offset });
+            offset -= 16;
+          }
+          if (b.shield > 0) {
+            fx.popups.push({ unitId: b.allyId, text: '+' + b.shield + ' SHD', variant: 'popup-shield', offsetY: offset });
+          }
+        });
+        if (ev.isUltimate) {
+          fx.callout = { text: '★ SUPPORT // ' + ev.skillName, cls: 'callout-ult' };
+        }
+      } else if (ev.type === 'enemy_attack') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-lunge-left';
+        fx.unitAnimMap[ev.targetAllyId] = 'stage-hit';
+        fx.beams.push({ fromId: ev.enemyId, toId: ev.targetAllyId, color: '#ef5350', width: 3 });
+        if (typeof ev.damage === 'number') {
+          fx.popups.push({ unitId: ev.targetAllyId, text: '-' + ev.damage, variant: 'popup-dmg', offsetY: 0 });
+        }
+        if (ev.allyLost) {
+          fx.popups.push({ unitId: ev.targetAllyId, text: 'SIGNAL LOST', variant: 'popup-lost', offsetY: -18 });
+          fx.callout = { text: 'SIGNAL LOST // 永久ロスト', cls: 'callout-lost' };
+          fx.shake = true;
+        } else if (ev.damage && ev.damage >= 22) {
+          fx.shake = true;
+        }
+      } else if (ev.type === 'enemy_glitch_void') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
+        fx.beams.push({ fromId: ev.enemyId, toCenterVoid: true, color: '#c084fc', width: 3, curved: true });
+        fx.popups.push({ unitId: ev.enemyId, text: 'VOID WHIFF!', variant: 'popup-glitch', offsetY: 0 });
+        const selfDmg = (ev.recoilDamage || 0) + (ev.bombDamage || 0);
+        if (selfDmg > 0) {
+          fx.popups.push({ unitId: ev.enemyId, text: '-' + selfDmg + ' SELF', variant: 'popup-dmg', offsetY: -16 });
+        }
+        fx.callout = { text: 'GLITCH // 空間誤認空振り', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_glitch_misfire') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
+        fx.unitAnimMap[ev.targetEnemyId] = 'stage-hit';
+        fx.beams.push({
+          fromId: ev.enemyId,
+          toId: ev.targetEnemyId,
+          color: '#c084fc',
+          width: 3,
+          curved: ev.enemyId !== ev.targetEnemyId
+        });
+        fx.popups.push({
+          unitId: ev.targetEnemyId,
+          text: '-' + (ev.damage || 0) + ' MISFIRE',
+          variant: 'popup-glitch',
+          offsetY: 0
+        });
+        if (ev.bombDamage > 0) {
+          fx.popups.push({
+            unitId: ev.enemyId,
+            text: '-' + ev.bombDamage + ' BOMB',
+            variant: 'popup-glitch',
+            offsetY: -16
+          });
+        }
+        fx.callout = { text: 'GLITCH // 敵陣誤射', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_recruited') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-recruit-flash';
+        fx.unitAnimMap[ev.allyId] = 'stage-recruit-flash';
+        fx.beams.push({ fromId: ev.enemyId, toId: ev.allyId, color: '#8cffff', width: 3.5, curved: true });
+        fx.popups.push({ unitId: ev.allyId, text: 'SYNC HIJACK!', variant: 'popup-recruit', offsetY: 0 });
+        fx.callout = { text: 'SYNC COMPLETE // ' + ev.allyCode + ' 加入！', cls: 'callout-recruit' };
+      } else if (ev.type === 'part_dropped') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-recruit-flash';
+        fx.popups.push({
+          unitId: ev.enemyId,
+          text: '⚙ ' + (ev.shortName || ev.partName || 'PART'),
+          variant: 'popup-part',
+          offsetY: -4
+        });
+        fx.callout = { text: 'PART SALVAGE // ' + (ev.partName || ''), cls: 'callout-ult' };
+      }
+
+      return fx;
+    }
+
     async function playEvents(events, collectEnemySummary) {
-      const stepMs = instantMode ? 0 : 380;
+      const stepMs = instantMode ? 0 : 460;
       const summaryLines = [];
 
       for (let i = 0; i < events.length; i += 1) {
@@ -1005,12 +1479,14 @@
           }
         }
 
+        activeStageFx = buildStageFxForEvent(ev);
         render();
         if (stepMs > 0) {
           await delay(stepMs);
         }
       }
       activeFlashes = {};
+      activeStageFx = null;
       return summaryLines;
     }
 
@@ -1032,6 +1508,13 @@
         flowOverride = 'ENEMY';
         tickerKind = 'enemy';
         tickerMessage = 'エネミー・フェーズ突入：ランダム行動判定中...';
+        activeStageFx = instantMode ? null : {
+          unitAnimMap: {},
+          beams: [],
+          popups: [],
+          callout: { text: 'ENEMY PHASE // RANDOM & BUG', cls: 'callout-enemy' },
+          shake: false
+        };
         render();
         if (!instantMode) {
           await delay(260);
@@ -1045,6 +1528,7 @@
         }
       }
 
+      activeStageFx = null;
       displayTurnOverride = null;
       flowOverride = null;
       isBusy = false;
@@ -1155,16 +1639,7 @@
         }
       }, true);
 
-      // 敵カードクリックで選択中味方の照準を合わせる
-      els.enemiesList.addEventListener('click', function (e) {
-        if (isBusy || state.phase !== 'PLAYER') {
-          return;
-        }
-        const card = e.target.closest('[data-enemy-id]');
-        if (!card) {
-          return;
-        }
-        const enemyId = card.getAttribute('data-enemy-id');
+      function assignEnemyTargetFromClick(enemyId) {
         const selectedAlly = ensureSelectedAlly();
         if (!selectedAlly || !selectedAlly.turnAction) {
           return;
@@ -1177,7 +1652,56 @@
         const res = engine.setAllyTarget(state, selectedAlly.id, enemyId);
         setStatus(res.ok ? '' : res.error);
         render();
+      }
+
+      // 敵カードクリックで選択中味方の照準を合わせる
+      els.enemiesList.addEventListener('click', function (e) {
+        if (isBusy || state.phase !== 'PLAYER') {
+          return;
+        }
+        const card = e.target.closest('[data-enemy-id]');
+        if (!card) {
+          return;
+        }
+        assignEnemyTargetFromClick(card.getAttribute('data-enemy-id'));
       });
+
+      // バトルステージ上の味方・敵クリックでもユニット選択／ターゲット指定を可能にする
+      if (els.stageAllies) {
+        els.stageAllies.addEventListener('click', function (e) {
+          if (isBusy) {
+            return;
+          }
+          const unit = e.target.closest('[data-stage-ally-id]');
+          if (!unit) {
+            return;
+          }
+          const allyId = unit.getAttribute('data-stage-ally-id');
+          const ally = state.allies.find(function (a) { return a.id === allyId; });
+          if (ally && !ally.lost) {
+            selectedAllyId = ally.id;
+            setStatus('');
+            render();
+          }
+        });
+      }
+
+      if (els.stageEnemies) {
+        els.stageEnemies.addEventListener('click', function (e) {
+          if (isBusy || state.phase !== 'PLAYER') {
+            return;
+          }
+          const unit = e.target.closest('[data-stage-enemy-id]');
+          if (!unit) {
+            return;
+          }
+          assignEnemyTargetFromClick(unit.getAttribute('data-stage-enemy-id'));
+        });
+      }
+
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', renderStageOverlayFx);
+      }
 
       // アイテムボタン
       els.itemButtons.addEventListener('click', function (e) {
@@ -1372,6 +1896,7 @@
         selectedAllyId = null;
         pendingReplace = null;
         activeFlashes = {};
+        activeStageFx = null;
         flowOverride = null;
         displayTurnOverride = null;
         tickerKind = 'system';

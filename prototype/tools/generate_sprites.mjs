@@ -497,22 +497,22 @@ function makeChunk(type, data) {
 }
 
 /**
- * RGB バッファ (width * height * 3) を PNG バイト列にエンコードする
+ * RGB (channels=3) または RGBA (channels=4) バッファを PNG バイト列にエンコードする
  */
-function encodePngRgb(width, height, rgbBuffer) {
-  const stride = width * 3;
+function encodePng(width, height, pixelBuffer, channels) {
+  const stride = width * channels;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
     const rowStart = y * (stride + 1);
     raw[rowStart] = 0; // フィルタなし (0x00)
-    rgbBuffer.copy(raw, rowStart + 1, y * stride, (y + 1) * stride);
+    pixelBuffer.copy(raw, rowStart + 1, y * stride, (y + 1) * stride);
   }
 
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // color type RGB
+  ihdr[9] = channels === 4 ? 6 : 2; // 6: RGBA, 2: RGB
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
@@ -525,6 +525,82 @@ function encodePngRgb(width, height, rgbBuffer) {
     makeChunk('IDAT', idat),
     makeChunk('IEND', Buffer.alloc(0))
   ]);
+}
+
+function encodePngRgb(width, height, rgbBuffer) {
+  return encodePng(width, height, rgbBuffer, 3);
+}
+
+function encodePngRgba(width, height, rgbaBuffer) {
+  return encodePng(width, height, rgbaBuffer, 4);
+}
+
+/**
+ * PNG ファイルをデコードし { width, height, channels, data } を返す（RGB/RGBA 8bit対応）
+ */
+function decodePng(pngBuf) {
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idatChunks = [];
+
+  while (off < pngBuf.length) {
+    const len = pngBuf.readUInt32BE(off);
+    const type = pngBuf.toString('ascii', off + 4, off + 8);
+    const payload = pngBuf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = payload.readUInt32BE(0);
+      height = payload.readUInt32BE(4);
+      bitDepth = payload[8];
+      colorType = payload[9];
+    } else if (type === 'IDAT') {
+      idatChunks.push(payload);
+    } else if (type === 'IEND') {
+      break;
+    }
+    off += 12 + len;
+  }
+
+  if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) {
+    throw new Error(`Unsupported PNG format: bitDepth=${bitDepth}, colorType=${colorType}`);
+  }
+
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const inflated = zlib.inflateSync(Buffer.concat(idatChunks));
+  const out = Buffer.alloc(width * height * channels);
+
+  // PNG のスキャンライン逆フィルタを復元する
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (stride + 1);
+    const filter = inflated[rowStart];
+    const src = inflated.subarray(rowStart + 1, rowStart + 1 + stride);
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= channels ? out[y * stride + x - channels] : 0;
+      const b = y > 0 ? out[(y - 1) * stride + x] : 0;
+      const c = (x >= channels && y > 0) ? out[(y - 1) * stride + x - channels] : 0;
+      let val = src[x];
+      if (filter === 1) {
+        val = (val + a) & 0xff;
+      } else if (filter === 2) {
+        val = (val + b) & 0xff;
+      } else if (filter === 3) {
+        val = (val + ((a + b) >> 1)) & 0xff;
+      } else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        const pr = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+        val = (val + pr) & 0xff;
+      }
+      out[y * stride + x] = val;
+    }
+  }
+
+  return { width, height, channels, data: out };
 }
 
 /**
@@ -548,33 +624,37 @@ function validateGrid(name, rows) {
 }
 
 /**
- * 32x32 グリッドを SCALE 倍のニアレストネイバー RGB バッファへ展開する
+ * 32x32 グリッドを SCALE 倍のニアレストネイバー RGBA バッファへ展開する
+ * 背景キー '.' のみを完全透過にし、ステージ背景上に自然に接地させる
  */
-function rasterizeGrid(rows) {
+function rasterizeGridRgba(rows) {
   const outSize = SPRITE_SIZE * SCALE;
-  const rgb = Buffer.alloc(outSize * outSize * 3);
+  const rgba = Buffer.alloc(outSize * outSize * 4);
 
   for (let sy = 0; sy < SPRITE_SIZE; sy += 1) {
     const row = rows[sy];
     for (let sx = 0; sx < SPRITE_SIZE; sx += 1) {
-      const [r, g, b] = PALETTE[row[sx]];
+      const ch = row[sx];
+      const [r, g, b] = PALETTE[ch];
+      const a = ch === '.' ? 0 : 255;
       for (let dy = 0; dy < SCALE; dy += 1) {
         const py = sy * SCALE + dy;
         for (let dx = 0; dx < SCALE; dx += 1) {
           const px = sx * SCALE + dx;
-          const idx = (py * outSize + px) * 3;
-          rgb[idx] = r;
-          rgb[idx + 1] = g;
-          rgb[idx + 2] = b;
+          const idx = (py * outSize + px) * 4;
+          rgba[idx] = r;
+          rgba[idx + 1] = g;
+          rgba[idx + 2] = b;
+          rgba[idx + 3] = a;
         }
       }
     }
   }
-  return rgb;
+  return rgba;
 }
 
 /**
- * 4x3 コンタクトシート PNG を生成する（目視確認用）
+ * 4x3 コンタクトシート PNG を生成する（透過部分はチャコールで合成して視認確認用に出力）
  */
 function buildContactSheet(spriteEntries) {
   const cols = 4;
@@ -585,26 +665,78 @@ function buildContactSheet(spriteEntries) {
   const height = rowsCount * cell + (rowsCount - 1) * gap;
   const sheet = Buffer.alloc(width * height * 3);
 
-  // 区切り線が分かるように全体をチャコールで塗りつぶす
   for (let i = 0; i < width * height; i += 1) {
     sheet[i * 3] = 0x27;
     sheet[i * 3 + 1] = 0x2b;
     sheet[i * 3 + 2] = 0x32;
   }
 
-  spriteEntries.forEach(({ rgb }, idx) => {
+  spriteEntries.forEach(({ rgba }, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
     const ox = col * (cell + gap);
     const oy = row * (cell + gap);
     for (let y = 0; y < cell; y += 1) {
-      const srcStart = y * cell * 3;
-      const dstStart = ((oy + y) * width + ox) * 3;
-      rgb.copy(sheet, dstStart, srcStart, srcStart + cell * 3);
+      for (let x = 0; x < cell; x += 1) {
+        const sIdx = (y * cell + x) * 4;
+        const alpha = rgba[sIdx + 3];
+        if (alpha === 0) {
+          continue;
+        }
+        const dIdx = ((oy + y) * width + (ox + x)) * 3;
+        sheet[dIdx] = rgba[sIdx];
+        sheet[dIdx + 1] = rgba[sIdx + 1];
+        sheet[dIdx + 2] = rgba[sIdx + 2];
+      }
     }
   });
 
   return encodePngRgb(width, height, sheet);
+}
+
+/**
+ * 元の味方参考画像 (visual/2.png, 1000x1000 = 50x50ドットx20倍) を壊さずに読み込み、
+ * 純黒背景 (#000000) を透過化した 250x250 RGBA PNG (visual/ally_ark01.png) を生成する
+ */
+function generateTransparentAllySprite() {
+  const srcPath = path.join(protoRoot, 'visual', '2.png');
+  const outPath = path.join(protoRoot, 'visual', 'ally_ark01.png');
+  const decoded = decodePng(fs.readFileSync(srcPath));
+
+  const gridSize = 50;
+  const cellPx = Math.floor(decoded.width / gridSize);
+  const outScale = 5; // 50x50 -> 250x250 RGBA PNG
+  const outSize = gridSize * outScale;
+  const rgba = Buffer.alloc(outSize * outSize * 4);
+
+  for (let gy = 0; gy < gridSize; gy += 1) {
+    const sy = Math.min(decoded.height - 1, gy * cellPx + Math.floor(cellPx / 2));
+    for (let gx = 0; gx < gridSize; gx += 1) {
+      const sx = Math.min(decoded.width - 1, gx * cellPx + Math.floor(cellPx / 2));
+      const sIdx = (sy * decoded.width + sx) * decoded.channels;
+      const r = decoded.data[sIdx];
+      const g = decoded.data[sIdx + 1];
+      const b = decoded.data[sIdx + 2];
+      const srcAlpha = decoded.channels === 4 ? decoded.data[sIdx + 3] : 255;
+      // 2.png の本体暗色は #272b32 であり、#000000 は背景のみのため透過にしても輪郭が欠けない
+      const a = (srcAlpha === 0 || (r === 0 && g === 0 && b === 0)) ? 0 : 255;
+
+      for (let dy = 0; dy < outScale; dy += 1) {
+        const py = gy * outScale + dy;
+        for (let dx = 0; dx < outScale; dx += 1) {
+          const px = gx * outScale + dx;
+          const dIdx = (py * outSize + px) * 4;
+          rgba[dIdx] = r;
+          rgba[dIdx + 1] = g;
+          rgba[dIdx + 2] = b;
+          rgba[dIdx + 3] = a;
+        }
+      }
+    }
+  }
+
+  fs.writeFileSync(outPath, encodePngRgba(outSize, outSize, rgba));
+  return outPath;
 }
 
 function main() {
@@ -617,19 +749,21 @@ function main() {
   const entries = [];
   for (const [id, grid] of Object.entries(SPRITES)) {
     validateGrid(id, grid);
-    const rgb = rasterizeGrid(grid);
-    const png = encodePngRgb(SPRITE_SIZE * SCALE, SPRITE_SIZE * SCALE, rgb);
+    const rgba = rasterizeGridRgba(grid);
+    const png = encodePngRgba(SPRITE_SIZE * SCALE, SPRITE_SIZE * SCALE, rgba);
     const outPath = path.join(outDir, `${id}.png`);
     fs.writeFileSync(outPath, png);
-    entries.push({ id, rgb });
+    entries.push({ id, rgba });
   }
+
+  const allyOutPath = generateTransparentAllySprite();
 
   if (sheetOutPath) {
     fs.mkdirSync(path.dirname(sheetOutPath), { recursive: true });
     fs.writeFileSync(sheetOutPath, buildContactSheet(entries));
   }
 
-  console.log(`Generated ${entries.length} enemy sprites in ${outDir}`);
+  console.log(`Generated ${entries.length} transparent enemy sprites in ${outDir} and ally sprite at ${allyOutPath}`);
 }
 
 main();

@@ -41,6 +41,40 @@
     BOSS_WAVE: 4
   };
 
+  // セクターごとのドット背景・環境ビジュアルテーマ定義
+  const SECTOR_THEMES = {
+    factory: {
+      key: 'factory',
+      camCode: 'CAM-01',
+      bgPath: 'visual/backgrounds/sector1_factory.png',
+      ambientLabel: '錆廃工場 // CYAN VAPOR'
+    },
+    network: {
+      key: 'network',
+      camCode: 'CAM-02',
+      bgPath: 'visual/backgrounds/sector2_network.png',
+      ambientLabel: '汚染サーバー層 // GLITCH NOISE'
+    },
+    corridor: {
+      key: 'corridor',
+      camCode: 'CAM-03',
+      bgPath: 'visual/backgrounds/sector3_corridor.png',
+      ambientLabel: '装甲隔壁回廊 // SPARK ALERT'
+    },
+    core: {
+      key: 'core',
+      camCode: 'CAM-04',
+      bgPath: 'visual/backgrounds/sector4_core.png',
+      ambientLabel: '中枢演算コア // ARK ZERO LINK'
+    },
+    endless: {
+      key: 'endless',
+      camCode: 'CAM-XX',
+      bgPath: 'visual/backgrounds/sector5_endless.png',
+      ambientLabel: '深層電脳亀裂 // VOID SECTOR'
+    }
+  };
+
   // 改造パーツ定義（敵撃破で拾得し味方機体へ最大3個まで装着可能）
   const PARTS = {
     memory_expander: {
@@ -980,7 +1014,7 @@
       name: 'ヴァンガード',
       roleLabel: '初期機体 / 汎用フレーム',
       maxHp: 105,
-      iconPath: 'visual/2.png',
+      iconPath: 'visual/ally_ark01.png',
       flipIcon: false,
       egoIds: []
     }
@@ -1164,21 +1198,29 @@
     {
       wave: 1,
       title: 'セクター1：廃棄工場エリア',
+      theme: 'factory',
+      bgPath: SECTOR_THEMES.factory.bgPath,
       enemyTemplateIds: ['rust_drone', 'jammer_bit', 'scrap_turret']
     },
     {
       wave: 2,
       title: 'セクター2：汚染ネットワーク層',
+      theme: 'network',
+      bgPath: SECTOR_THEMES.network.bgPath,
       enemyTemplateIds: ['glitch_sniper', 'logic_bomber', 'mend_spider']
     },
     {
       wave: 3,
       title: 'セクター3：暴走機甲回廊',
+      theme: 'corridor',
+      bgPath: SECTOR_THEMES.corridor.bgPath,
       enemyTemplateIds: ['virus_hound', 'overload_core', 'hunter_mech']
     },
     {
       wave: 4,
       title: 'セクター4：中枢コア【最終防衛線】',
+      theme: 'core',
+      bgPath: SECTOR_THEMES.core.bgPath,
       enemyTemplateIds: ['mirage_phantom', 'ark_zero', 'aegis_sentinel']
     }
   ];
@@ -1232,11 +1274,15 @@
     let templateIds;
     let scale = 1;
     let title;
+    let theme;
+    let bgPath;
 
     if (waveNumber <= WAVES.length) {
       const waveDef = WAVES[waveNumber - 1];
       templateIds = waveDef.enemyTemplateIds;
       title = waveDef.title;
+      theme = waveDef.theme;
+      bgPath = waveDef.bgPath;
     } else {
       const poolKeys = Object.keys(ENEMY_TEMPLATES).filter(function (k) {
         return k !== 'ark_zero';
@@ -1250,6 +1296,8 @@
       });
       scale = 1 + (waveNumber - WAVES.length) * 0.18;
       title = 'セクター' + waveNumber + '：深層エンドレス領域';
+      theme = SECTOR_THEMES.endless.key;
+      bgPath = SECTOR_THEMES.endless.bgPath;
     }
 
     const enemies = templateIds.map(function (tplId, index) {
@@ -1288,12 +1336,15 @@
 
     return {
       title: title,
+      theme: theme,
+      bgPath: bgPath,
       enemies: enemies
     };
   }
 
   return {
     CONFIG: CONFIG,
+    SECTOR_THEMES: SECTOR_THEMES,
     DRAFT_EXCLUDED_EGO_IDS: DRAFT_EXCLUDED_EGO_IDS,
     EMPTY_SLOT_SKILL: EMPTY_SLOT_SKILL,
     ITEMS: ITEMS,

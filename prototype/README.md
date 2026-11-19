@@ -16,27 +16,32 @@ Node.js 環境でロジック・DOM ID 整合性・ドットアイコン実在�
 node --test prototype/tests/engine.test.mjs
 ```
 
-## ドット絵敵アイコンの再生成
+## ドット絵スプライト・背景アートの再生成
 
-参考画像（`prototype/visual/2.png`, `prototype/visual/64da8278c3f95ef1.png`）の 16 色パレットに準拠した全 12 種の敵ドットアイコン（256×256 PNG）は、Node.js 標準機能のみで生成しています。
+参考画像（`prototype/visual/2.png`, `prototype/visual/64da8278c3f95ef1.png`）の 16 色パレットに準拠した、完全透過の敵 12 種（256×256 RGBA PNG）・初期味方（`ally_ark01.png` 250×250 RGBA PNG）、およびセクター別ドット背景 5 種（960×288 PNG）は、Node.js 標準機能のみで生成しています。
 
 ```powershell
 node prototype/tools/generate_sprites.mjs
+node prototype/tools/generate_backgrounds.mjs
 ```
 
 ## ファイル構成
 
-- `prototype/index.html`: 画面レイアウト・モーダル定義
-- `prototype/style.css`: タクティカルコンソール調のワイヤーフレーム UI・ドット絵表示スタイル
-- `prototype/src/data.js`: 定数・アイテム・自我データ・初期味方機体・敵テンプレート・セクター構成（バランス調整箇所）
-- `prototype/src/engine.js`: ドラフト・ターン進行・ドロー・オーバークロック・ランダム標的/バグ判定・敵味方化・永久ロスト・自我回収ロジック
-- `prototype/src/ui.js`: DOM 描画・イベント処理・段階再生演出
+- `prototype/index.html`: 画面レイアウト・横長バトルステージ・モーダル定義
+- `prototype/style.css`: 「退廃インダストリアル × 発光シアン」HUD・バトルステージ＆FXアニメーションスタイル
+- `prototype/src/data.js`: 定数・セクター別ビジュアルテーマ・アイテム・改造パーツ・自我データ・初期味方機体・敵テンプレート・セクター構成（バランス調整箇所）
+- `prototype/src/engine.js`: ドラフト・ターン進行・ドロー・オーバークロック・ランダム標的/バグ判定・敵味方化・改造パーツ・永久ロスト・自我回収ロジック
+- `prototype/src/ui.js`: バトルステージ動的FX描画・DOM 描画・イベント処理・段階再生演出
 - `prototype/src/main.js`: ブラウザ用エントリーポイント
-- `prototype/tools/generate_sprites.mjs`: 32×32 ドット絵グリッドから PNG 敵アイコンを生成するスクリプト
-- `prototype/visual/enemies/*.png`: 生成された敵ドットアイコン 12 種
+- `prototype/tools/generate_sprites.mjs`: 32×32 ドット絵グリッド＆味方透過 PNG を生成するスクリプト
+- `prototype/tools/generate_backgrounds.mjs`: セクター別 320×96（3倍拡大 960×288）ドット絵背景を生成するスクリプト
+- `prototype/visual/enemies/*.png`: 生成された透過敵ドットアイコン 12 種
+- `prototype/visual/backgrounds/*.png`: 生成されたセクター別ドット背景 5 種
 - `prototype/tests/engine.test.mjs`: ゲームエンジン・静的アセットの自動テスト
 
-## プロトタイプで推測・補完した仕様
+## プロトタイプ＋ビジュアル試作版で実装した仕様
+
+- **横長バトルステージ＆セクター別ドット背景・HUD統一**: 上部に横長ドット絵バトルステージ（`#battle-stage`）を配置し、セクター1〜4＋深層エンドレスごとにドット背景（廃工場・汚染ネットワーク・機甲回廊・中枢コア・電脳亀裂）と画面全体の環境テーマ色が切り替わります。透過スプライトの対峙、ロックオン照準線、攻撃ビーム、バグ空振り・誤射アーク、ダメージ/回復/乗っ取りポップアップを表示し、ステージ上のクリックでも味方選択・照準変更が可能です。
 
 - **単機スタート＆初期手札ドラフト**: ゲーム開始時（`DRAFT` フェーズ）にランダム提示される 6 つの自我データ（攻撃 2・ハック 1・支援 1 を最低保証＋その他 2、終盤・ボス級自我は除外）から 3 つを選び、初期機体 `ARK-01`（HP 105、1 機のみ）へ搭載して出撃します。候補の再抽選も可能です。
 - **初期 3 枠固定抽選＆空き枠基礎打撃**: 毎ターンのスキルドローは機体の自我スロット分母（初期 3＝各 33%）から抽選され、自我が埋まっていない空き枠を引くと弱い「基礎打撃（8 ダメージ）」しか出ません。

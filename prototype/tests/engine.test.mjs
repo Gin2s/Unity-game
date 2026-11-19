@@ -82,7 +82,7 @@ test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・
   assert.equal(state.allies[0].egoSlots, 3);
   assert.deepEqual(state.allies[0].parts, []);
   assert.deepEqual(state.partInventory, []);
-  assert.equal(state.allies[0].iconPath, 'visual/2.png');
+  assert.equal(state.allies[0].iconPath, 'visual/ally_ark01.png');
   assert.equal(state.allies[0].egos.length, 0);
   assert.equal(state.enemies.length, 3);
   assert.deepEqual(
@@ -692,7 +692,7 @@ test('11. 改造パーツシステム（ドロップ・分母+1・HP+30・2回�
   }
 });
 
-test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガード・全ドットアイコン PNG 実在確認', () => {
+test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガード・透過スプライト/背景PNG・イベントメタ検証', () => {
   const html = fs.readFileSync(path.join(protoRoot, 'index.html'), 'utf8');
   const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
 
@@ -715,7 +715,16 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
     'parts-modal-close-btn',
     'parts-inventory-list',
     'parts-allies-summary',
-    'salvage-parts-list'
+    'salvage-parts-list',
+    'battle-stage',
+    'stage-bg',
+    'stage-sector-tag',
+    'stage-phase-tag',
+    'stage-allies',
+    'stage-enemies',
+    'stage-fx-layer',
+    'stage-popups',
+    'stage-callout'
   ].forEach((id) => {
     assert.equal(uiIds.includes(id), true, `ui.js に ${id} の参照がありません`);
   });
@@ -726,7 +735,7 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
   // 搭載自我 <details> のクリックバブリング抑止ガードが存在する
   assert.equal(uiJs.includes("e.target.closest('details')"), true);
 
-  // 初期味方と全12種敵の iconPath が実在し有効な PNG ヘッダを持つことを検証
+  // 初期味方と全12種敵の iconPath が実在し、有効な RGBA 透過 PNG (colorType === 6) であることを検証
   const iconPaths = [
     ...ArkData.INITIAL_ALLIES.map((a) => a.iconPath),
     ...Object.values(ArkData.ENEMY_TEMPLATES).map((e) => e.iconPath)
@@ -736,11 +745,51 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
   iconPaths.forEach((relPath) => {
     const absPath = path.join(protoRoot, relPath);
     assert.equal(fs.existsSync(absPath), true, `画像ファイルが見つかりません: ${relPath}`);
+    const buf = fs.readFileSync(absPath);
+    assert.deepEqual(
+      Array.from(buf.subarray(0, 8)),
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      `PNG マジックバイトが不正です: ${relPath}`
+    );
+    assert.equal(buf[25], 6, `透過 RGBA PNG (colorType=6) ではありません: ${relPath}`);
+  });
+
+  // 5種のセクター背景がすべて実在し有効な PNG ヘッダを持つことを検証
+  const themes = Object.values(ArkData.SECTOR_THEMES);
+  assert.equal(themes.length, 5);
+  themes.forEach((themeMeta) => {
+    const absPath = path.join(protoRoot, themeMeta.bgPath);
+    assert.equal(fs.existsSync(absPath), true, `背景PNGが見つかりません: ${themeMeta.bgPath}`);
     const header = fs.readFileSync(absPath).subarray(0, 8);
     assert.deepEqual(
       Array.from(header),
       [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-      `PNG マジックバイトが不正です: ${relPath}`
+      `背景PNGヘッダが不正です: ${themeMeta.bgPath}`
     );
   });
+
+  // Wave 1..5 が有効な theme / bgPath を返し、createGameState() とプレイヤー行動イベントメタが揃う
+  const gameState = ArkEngine.createGameState(createSeqRng([], 0.1));
+  assert.equal(gameState.waveTheme, 'factory');
+  assert.equal(gameState.waveBgPath, ArkData.SECTOR_THEMES.factory.bgPath);
+
+  for (let w = 1; w <= 5; w += 1) {
+    const waveData = ArkData.createWaveEnemies(w, createSeqRng([], 0.1));
+    assert.ok(waveData.theme && ArkData.SECTOR_THEMES[waveData.theme], `Wave ${w} theme invalid`);
+    assert.equal(waveData.bgPath, ArkData.SECTOR_THEMES[waveData.theme].bgPath);
+  }
+
+  const atkState = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+  atkState.allies[0].turnAction.skill = ArkData.EGOS.vanguard_blade.normalSkill;
+  const atkRes = ArkEngine.executePlayerPhase(atkState, createSeqRng([], 0.9));
+  const actEv = atkRes.events.find((e) => e.type === 'ally_action');
+  assert.ok(actEv && actEv.skillType === 'attack' && Array.isArray(actEv.hits) && actEv.hits.length === 1);
+  assert.ok(actEv.hits[0].damage > 0);
+
+  const supState = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+  supState.allies[0].turnAction.skill = ArkData.EGOS.aegis_core.normalSkill;
+  supState.allies[0].turnAction.targetId = supState.allies[0].id;
+  const supRes = ArkEngine.executePlayerPhase(supState, createSeqRng([], 0.9));
+  const supEv = supRes.events.find((e) => e.type === 'ally_support');
+  assert.ok(supEv && Array.isArray(supEv.buffs) && supEv.buffs.length === 1);
 });
