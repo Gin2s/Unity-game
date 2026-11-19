@@ -170,7 +170,7 @@
    */
   function createGameState(rng) {
     const randomFn = getRng(rng);
-    const waveInfo = ArkData.createWaveEnemies(1, randomFn);
+    const waveInfo = ArkData.createWaveEnemies(1, randomFn, { encounter: 1, isBossEncounter: false });
 
     const allies = ArkData.INITIAL_ALLIES.map(function (tpl) {
       return {
@@ -201,6 +201,8 @@
 
     const state = {
       wave: 1,
+      encounter: 1,
+      isBossEncounter: false,
       waveTitle: waveInfo.title,
       waveTheme: waveInfo.theme,
       waveBgPath: waveInfo.bgPath,
@@ -216,6 +218,7 @@
       partSeq: 0,
       partInventory: [],
       salvagePool: [],
+      restSession: null,
       lostRecords: [],
       logs: [],
       logSeq: 0
@@ -1100,6 +1103,18 @@
   }
 
   /**
+   * 次の戦闘でセクターボスに遭遇する確率（0.0〜1.0）を返す
+   */
+  function getNextBossEncounterChance(state) {
+    if (!state || state.isBossEncounter) {
+      return 0;
+    }
+    const chances = CONFIG.BOSS_ENCOUNTER_CHANCES || [0, 0.35, 0.7, 1.0];
+    const idx = Math.min(chances.length - 1, Math.max(0, state.encounter || 1));
+    return chances[idx];
+  }
+
+  /**
    * 敵全滅時のリザルト（サルベージ・自我回収）フェーズへ遷移する
    */
   function enterSalvagePhase(state) {
@@ -1108,7 +1123,7 @@
     // 撃破した敵すべてのバックアップ自我を回収プールへ格納する
     state.salvagePool = state.enemies.map(function (enemy) {
       return {
-        salvageId: 'salvage_' + state.wave + '_' + enemy.slot,
+        salvageId: 'salvage_' + state.wave + '_' + (state.encounter || 1) + '_' + enemy.slot,
         fromEnemyName: enemy.name,
         fromSlot: enemy.slot,
         ego: ArkData.cloneEgo(enemy.salvageEgoId)
@@ -1126,35 +1141,71 @@
       healReports.push(ally.code + ' +' + (ally.hp - before));
     });
 
-    // 次ウェーブ用の補給アイテムを配布
+    // 通常戦後は再ドローチップのみ補給、ボス戦後は全補給アイテムを配布する
     const rewardParts = [];
-    Object.keys(ITEMS).forEach(function (key) {
-      const reward = ITEMS[key].waveReward || 0;
-      if (reward > 0) {
-        state.items[key] = (state.items[key] || 0) + reward;
-        rewardParts.push(ITEMS[key].shortName + '+' + reward);
-      }
-    });
+    if (state.isBossEncounter) {
+      Object.keys(ITEMS).forEach(function (key) {
+        const reward = ITEMS[key].waveReward || 0;
+        if (reward > 0) {
+          state.items[key] = (state.items[key] || 0) + reward;
+          rewardParts.push(ITEMS[key].shortName + '+' + reward);
+        }
+      });
+    } else {
+      state.items.reroll = (state.items.reroll || 0) + 1;
+      rewardParts.push(ITEMS.reroll.shortName + '+1');
+    }
 
-    if (state.wave >= CONFIG.BOSS_WAVE && !state.campaignCleared) {
+    if (state.isBossEncounter && state.wave >= CONFIG.BOSS_WAVE && !state.campaignCleared) {
       state.campaignCleared = true;
       appendLog(
         state,
         'victory',
-        '★ セクター' + state.wave + ' 中枢防衛線を突破！作戦目標を達成しました（自我回収・エンドレス続行可能）。'
+        '★ セクター' + state.wave + ' 中枢防衛線を突破！作戦目標を達成しました（自我回収・整備・エンドレス続行可能）。'
       );
     }
 
+    const battleLabel = state.isBossEncounter ? 'セクターボス撃破！' : '通常戦クリア！';
     appendLog(
       state,
       'victory',
-      '敵部隊を殲滅！バックアップ自我を ' +
+      battleLabel + ' バックアップ自我を ' +
         state.salvagePool.length +
         ' 件回収（応急修復: ' +
         healReports.join(', ') +
         ' / 補給: ' +
         rewardParts.join(', ') +
         '）'
+    );
+  }
+
+  /**
+   * ボス戦後の整備ドック（休憩フェーズ）へ遷移し、HP30%自動修復を行う
+   */
+  function enterRestPhase(state) {
+    state.salvagePool = [];
+    state.phase = 'REST';
+
+    const healReports = [];
+    getLivingAllies(state).forEach(function (ally) {
+      const healAmt = Math.ceil(ally.maxHp * CONFIG.REST_AUTO_HEAL_RATIO);
+      const before = ally.hp;
+      ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+      ally.shield = 0;
+      ally.turnAction = null;
+      healReports.push(ally.code + ' +' + (ally.hp - before));
+    });
+
+    state.restSession = {
+      actionsRemaining: CONFIG.REST_ACTION_LIMIT,
+      usedActionIds: [],
+      autoHealReports: healReports
+    };
+
+    appendLog(
+      state,
+      'salvage',
+      '=== 整備ドック進入（HP30%自動修復: ' + (healReports.join(', ') || 'なし') + '）パーツ換装・整備メニュー2つを選択可能 ==='
     );
   }
 
@@ -1768,11 +1819,11 @@
   }
 
   /**
-   * 機体に搭載された既存自我を外す（ドロー確率の圧縮・ノイズ削除用、最低1つは残す）
+   * 機体に搭載された既存自我を外す（ドロー確率の圧縮・ノイズ削除・枠パーツ換装用、最低1つは残す）
    */
   function uninstallEgo(state, allyId, egoIndex) {
-    if (state.phase !== 'SALVAGE') {
-      return { ok: false, error: '自我の整理は勝利リザルト中のみ可能です。' };
+    if (state.phase !== 'SALVAGE' && state.phase !== 'REST') {
+      return { ok: false, error: '自我の整理は勝利リザルトまたは整備ドック中のみ可能です。' };
     }
 
     const ally = state.allies.find(function (a) {
@@ -1798,8 +1849,8 @@
    * 拾得した改造パーツを生存中の味方機体へ装着し、効果を即時反映する
    */
   function equipPart(state, instanceId, allyId, rng) {
-    if (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE') {
-      return { ok: false, error: 'パーツの装着はプレイヤー・フェーズまたはサルベージ中のみ可能です。' };
+    if (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE' && state.phase !== 'REST') {
+      return { ok: false, error: 'パーツの装着は戦闘中・サルベージ中・整備ドック中のみ可能です。' };
     }
 
     const invIdx = state.partInventory.findIndex(function (p) {
@@ -1874,11 +1925,131 @@
   }
 
   /**
+   * ボス撃破後の整備ドック限定：装着済みパーツを機体から取り外しインベントリへ戻す
+   */
+  function unequipPart(state, allyId, partIndex) {
+    if (state.phase !== 'REST') {
+      return {
+        ok: false,
+        error: 'パーツの取り外し・交換はボス撃破後の整備ドック（休憩フェーズ）でのみ行えます。'
+      };
+    }
+
+    const ally = state.allies.find(function (a) {
+      return a.id === allyId;
+    });
+    if (!ally || ally.lost || ally.hp <= 0) {
+      return { ok: false, error: '永久ロストした機体のパーツは操作できません。' };
+    }
+    if (!Array.isArray(ally.parts) || partIndex < 0 || partIndex >= ally.parts.length) {
+      return { ok: false, error: '指定されたパーツスロットが無効です。' };
+    }
+
+    const part = ally.parts[partIndex];
+    const ef = part.effects || {};
+    if ((ef.slotBonus || 0) > 0) {
+      const nextSlots = Math.max(CONFIG.BASE_EGO_SLOTS, (ally.egoSlots || CONFIG.BASE_EGO_SLOTS) - ef.slotBonus);
+      if (ally.egos.length > nextSlots) {
+        return {
+          ok: false,
+          needUninstallEgo: true,
+          error: ally.code + ' の搭載自我 (' + ally.egos.length + ') が取り外し後の枠 (' + nextSlots + ') を超えています。先に余剰な自我を外してください。'
+        };
+      }
+      ally.egoSlots = nextSlots;
+    }
+
+    if ((ef.maxHpBonus || 0) > 0) {
+      ally.maxHp = Math.max(20, ally.maxHp - ef.maxHpBonus);
+      ally.hp = Math.max(1, Math.min(ally.hp, ally.maxHp));
+    }
+
+    ally.parts.splice(partIndex, 1);
+    state.partInventory.push(part);
+
+    const msg = ally.code + ' からパーツ「' + part.name + '」を取り外しました（所持品へ返却）。';
+    appendLog(state, 'part', msg);
+    return { ok: true, message: msg, allyId: allyId, partId: part.id };
+  }
+
+  /**
+   * 整備ドックでの選択式メニューを実行する（1回の休憩で2種類まで選択可）
+   */
+  function performRestAction(state, actionId, options, rng) {
+    if (state.phase !== 'REST' || !state.restSession) {
+      return { ok: false, error: '整備アクションは整備ドック（休憩フェーズ）中のみ実行できます。' };
+    }
+    if (state.restSession.actionsRemaining <= 0) {
+      return { ok: false, error: 'この整備ドックでの選択回数（2回）を使い切っています。' };
+    }
+    const actionDef = ArkData.REST_ACTIONS && ArkData.REST_ACTIONS[actionId];
+    if (!actionDef) {
+      return { ok: false, error: '未知の整備アクションです。' };
+    }
+    if (state.restSession.usedActionIds.indexOf(actionId) !== -1) {
+      return { ok: false, error: '「' + actionDef.name + '」はすでにこのドックで実施済みです。' };
+    }
+
+    const randomFn = getRng(rng);
+    const opts = options || {};
+    let msg = '';
+
+    if (actionId === 'full_repair') {
+      const healed = [];
+      getLivingAllies(state).forEach(function (ally) {
+        const diff = Math.max(0, ally.maxHp - ally.hp);
+        ally.hp = ally.maxHp;
+        healed.push(ally.code + ' +' + diff);
+      });
+      msg = '【整備: ' + actionDef.name + '】生存全機をHP100%へ完全修復しました（' + healed.join(', ') + '）。';
+    } else if (actionId === 'supply_drop') {
+      Object.keys(ITEMS).forEach(function (itemKey) {
+        state.items[itemKey] = (state.items[itemKey] || 0) + 1;
+      });
+      msg = '【整備: ' + actionDef.name + '】全4種アイテムを各+1補充しました。';
+    } else if (actionId === 'forge_part') {
+      const allPartKeys = Object.keys(ArkData.PARTS);
+      const ownedIds = new Set(state.partInventory.map(function (p) { return p.id; }));
+      const unowned = allPartKeys.filter(function (k) { return !ownedIds.has(k); });
+      const pool = unowned.length > 0 ? unowned : allPartKeys;
+      const pickedId = pool[Math.floor(randomFn() * pool.length)];
+      state.partSeq += 1;
+      const forged = ArkData.clonePart(pickedId);
+      forged.instanceId = 'part_' + state.partSeq;
+      forged.fromEnemyName = '整備ドック精製';
+      state.partInventory.push(forged);
+      msg = '【整備: ' + actionDef.name + '】改造パーツ「' + forged.name + '」(' + forged.shortName + ') を精製しました！';
+    } else if (actionId === 'reinforce_frame') {
+      const living = getLivingAllies(state);
+      const target = opts.allyId
+        ? living.find(function (a) { return a.id === opts.allyId; })
+        : living[0];
+      if (!target) {
+        return { ok: false, error: '補強対象の味方機体が見つかりません。' };
+      }
+      const bonus = CONFIG.REST_REINFORCE_MAX_HP_BONUS;
+      target.maxHp += bonus;
+      target.hp += bonus;
+      msg = '【整備: ' + actionDef.name + '】' + target.code + ' の最大HP/現在HP +' + bonus + '（' + target.hp + '/' + target.maxHp + '）！';
+    }
+
+    state.restSession.usedActionIds.push(actionId);
+    state.restSession.actionsRemaining -= 1;
+    appendLog(state, 'part', msg);
+    return {
+      ok: true,
+      actionId: actionId,
+      actionsRemaining: state.restSession.actionsRemaining,
+      message: msg
+    };
+  }
+
+  /**
    * 不要な改造パーツを破棄する
    */
   function discardPart(state, instanceId) {
-    if (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE') {
-      return { ok: false, error: 'パーツの破棄はプレイヤー・フェーズまたはサルベージ中のみ可能です。' };
+    if (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE' && state.phase !== 'REST') {
+      return { ok: false, error: 'パーツの破棄は戦闘中・サルベージ中・整備ドック中のみ可能です。' };
     }
     const invIdx = state.partInventory.findIndex(function (p) {
       return p.instanceId === instanceId;
@@ -1900,16 +2071,20 @@
       return { ok: false, error: 'まだ全セクターを制覇していません。' };
     }
     state.salvagePool = [];
+    state.restSession = null;
     state.phase = 'VICTORY';
     return { ok: true, phase: 'VICTORY' };
   }
 
   /**
-   * 次のセクター（Wave）へ進み、新しい敵編成と1ターン目のドローを開始する
+   * 次の戦闘または次のセクターへ進む
+   * - SALVAGE (通常戦後): 同セクター内の次戦闘へ（予兆確率に応じてボス戦発生）
+   * - SALVAGE (ボス戦後): 整備ドック (REST) へ進入
+   * - REST / VICTORY: 次セクターの1戦目へ進入
    */
   function proceedToNextWave(state, rng) {
-    if (state.phase !== 'SALVAGE' && state.phase !== 'VICTORY') {
-      return { ok: false, error: '現在は次のセクターへ進めません。' };
+    if (state.phase !== 'SALVAGE' && state.phase !== 'REST' && state.phase !== 'VICTORY') {
+      return { ok: false, error: '現在は次のエリアへ進めません。' };
     }
     if (getLivingAllies(state).length === 0) {
       state.phase = 'DEFEAT';
@@ -1917,22 +2092,85 @@
     }
 
     const randomFn = getRng(rng);
+
+    if (state.phase === 'SALVAGE' && state.isBossEncounter) {
+      enterRestPhase(state);
+      return { ok: true, wave: state.wave, phase: state.phase, enteredRest: true };
+    }
+
+    if (state.phase === 'SALVAGE' && !state.isBossEncounter) {
+      const bossChance = getNextBossEncounterChance(state);
+      const isBoss = bossChance >= 1 ? true : randomFn() < bossChance;
+      state.salvagePool = [];
+      state.encounter = (state.encounter || 1) + 1;
+      state.isBossEncounter = isBoss;
+      state.turn = 1;
+
+      const waveInfo = ArkData.createWaveEnemies(state.wave, randomFn, {
+        encounter: state.encounter,
+        isBossEncounter: isBoss
+      });
+      state.waveTitle = waveInfo.title;
+      state.waveTheme = waveInfo.theme;
+      state.waveBgPath = waveInfo.bgPath;
+      state.enemies = waveInfo.enemies;
+      state.phase = 'PLAYER';
+
+      appendLog(
+        state,
+        'system',
+        '=== ' + state.waveTitle + ' [' + state.wave + '-' + state.encounter + (isBoss ? ' ⚠BOSS戦' : ' 通常戦') + '] 進入 ==='
+      );
+      applyTurnStartPartEffects(state);
+      drawTurnSkills(state, randomFn);
+      return {
+        ok: true,
+        wave: state.wave,
+        encounter: state.encounter,
+        isBossEncounter: isBoss,
+        phase: state.phase
+      };
+    }
+
+    // REST または VICTORY からの次セクター1戦目進入
     state.salvagePool = [];
+    state.restSession = null;
     state.wave += 1;
+    state.encounter = 1;
+    state.isBossEncounter = false;
     state.turn = 1;
     state.endlessMode = state.wave > CONFIG.BOSS_WAVE;
 
-    const waveInfo = ArkData.createWaveEnemies(state.wave, randomFn);
+    const waveInfo = ArkData.createWaveEnemies(state.wave, randomFn, {
+      encounter: 1,
+      isBossEncounter: false
+    });
     state.waveTitle = waveInfo.title;
     state.waveTheme = waveInfo.theme;
     state.waveBgPath = waveInfo.bgPath;
     state.enemies = waveInfo.enemies;
     state.phase = 'PLAYER';
 
-    appendLog(state, 'system', '=== ' + state.waveTitle + ' に進入 ===');
+    appendLog(state, 'system', '=== ' + state.waveTitle + ' [1戦目] に進入 ===');
     applyTurnStartPartEffects(state);
     drawTurnSkills(state, randomFn);
-    return { ok: true, wave: state.wave, phase: state.phase };
+    return {
+      ok: true,
+      wave: state.wave,
+      encounter: state.encounter,
+      isBossEncounter: false,
+      phase: state.phase
+    };
+  }
+
+  /**
+   * 整備ドック（休憩フェーズ）を完了して次セクターへ出撃する
+   */
+  function leaveRestPhase(state, rng) {
+    if (state.phase !== 'REST') {
+      return { ok: false, error: '現在は整備ドック（休憩フェーズ）ではありません。' };
+    }
+    return proceedToNextWave(state, rng);
   }
 
   return {
@@ -1951,8 +2189,12 @@
     discardSalvagedEgo: discardSalvagedEgo,
     uninstallEgo: uninstallEgo,
     equipPart: equipPart,
+    unequipPart: unequipPart,
     discardPart: discardPart,
+    performRestAction: performRestAction,
+    leaveRestPhase: leaveRestPhase,
     getAllyPartBonuses: getAllyPartBonuses,
+    getNextBossEncounterChance: getNextBossEncounterChance,
     completeVictory: completeVictory,
     proceedToNextWave: proceedToNextWave,
     getEnemyRecruitChance: getEnemyRecruitChance,

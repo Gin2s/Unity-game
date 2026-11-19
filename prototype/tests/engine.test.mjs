@@ -560,27 +560,51 @@ test('9. 回収した敵バックアップ自我の組み込み・パーツ分�
   assert.equal(replaceRes.ok, true);
   assert.equal(ally0.egos[2].id, 'ego_ark_zero');
 
-  // 次のウェーブへ進むと、組み込んだ敵自我の技が実際にドローされる
-  ArkEngine.proceedToNextWave(state, createSeqRng([0.45, 0.9, 0.0, 0.9]));
+  // 次の戦闘（0.1 < 0.35 でボス戦）へ進むと、組み込んだ敵自我の技が実際にドローされる
+  const nextRes = ArkEngine.proceedToNextWave(state, createSeqRng([0.1, 0.45, 0.9, 0.0, 0.9], 0.9));
+  assert.equal(nextRes.isBossEncounter, true);
   assert.equal(ally0.turnAction.egoId, 'ego_ark_zero');
 });
 
-test('10. Wave 1 → 4 クリア → エンドレス Wave 5 までの通しシミュレーション', () => {
+test('10. セクター1→4（複数戦・ボス・整備ドック）→ クリア → エンドレス 5-1 の通しシミュレーション', () => {
   const state = createDraftedState(['glitch_frag', 'vanguard_blade', 'hex_intruder']);
 
   for (let w = 1; w <= 4; w += 1) {
     assert.equal(state.wave, w);
+    assert.equal(state.encounter, 1);
+    assert.equal(state.isBossEncounter, false);
+
+    // 1戦目（通常戦）撃破
     state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
     state.enemies.forEach((e) => {
       e.hp = 5;
     });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
+    assert.equal(state.phase, 'SALVAGE');
+    assert.equal(state.campaignCleared, false);
 
-    ArkEngine.executePlayerPhase(state, createSeqRng([0.9, 0.9, 0.9, 0.9, 0.9, 0.9]));
+    // 2戦目でボス遭遇 (0.1 < 0.35)
+    const enc2Res = ArkEngine.proceedToNextWave(state, createSeqRng([0.1], 0.9));
+    assert.equal(enc2Res.ok, true);
+    assert.equal(enc2Res.isBossEncounter, true);
+    assert.equal(state.encounter, 2);
+
+    // ボス戦撃破
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies.forEach((e) => {
+      e.hp = 5;
+    });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
     assert.equal(state.phase, 'SALVAGE');
 
     if (w < 4) {
       assert.equal(state.campaignCleared, false);
-      ArkEngine.proceedToNextWave(state, createSeqRng([0.0, 0.9], 0.9));
+      // ボス戦後の SALVAGE からは整備ドック (REST) へ入り、その後次セクターへ進む
+      const restRes = ArkEngine.proceedToNextWave(state, createSeqRng([0.0], 0.9));
+      assert.equal(restRes.enteredRest, true);
+      assert.equal(state.phase, 'REST');
+      const leaveRes = ArkEngine.leaveRestPhase(state, createSeqRng([0.0, 0.9], 0.9));
+      assert.equal(leaveRes.ok, true);
     } else {
       assert.equal(state.campaignCleared, true);
     }
@@ -590,6 +614,7 @@ test('10. Wave 1 → 4 クリア → エンドレス Wave 5 までの通しシ�
   assert.equal(state.phase, 'VICTORY');
   assert.equal(ArkEngine.proceedToNextWave(state, createSeqRng([0.0, 0.9], 0.9)).ok, true);
   assert.equal(state.wave, 5);
+  assert.equal(state.encounter, 1);
   assert.equal(state.endlessMode, true);
   assert.equal(state.phase, 'PLAYER');
   assert.equal(state.enemies.length, 3);
@@ -724,7 +749,15 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
     'stage-enemies',
     'stage-fx-layer',
     'stage-popups',
-    'stage-callout'
+    'stage-callout',
+    'boss-signal-pill',
+    'rest-modal',
+    'rest-subtitle',
+    'rest-actions-counter',
+    'rest-actions-grid',
+    'rest-parts-inventory',
+    'rest-allies-panel',
+    'rest-next-sector-btn'
   ].forEach((id) => {
     assert.equal(uiIds.includes(id), true, `ui.js に ${id} の参照がありません`);
   });
@@ -735,12 +768,12 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
   // 搭載自我 <details> のクリックバブリング抑止ガードが存在する
   assert.equal(uiJs.includes("e.target.closest('details')"), true);
 
-  // 初期味方と全12種敵の iconPath が実在し、有効な RGBA 透過 PNG (colorType === 6) であることを検証
+  // 初期味方1体と全15種敵（通常11+固有ボス4）の iconPath が実在し、有効な RGBA 透過 PNG (colorType === 6) であることを検証
   const iconPaths = [
     ...ArkData.INITIAL_ALLIES.map((a) => a.iconPath),
     ...Object.values(ArkData.ENEMY_TEMPLATES).map((e) => e.iconPath)
   ];
-  assert.equal(iconPaths.length, 13);
+  assert.equal(iconPaths.length, 16);
 
   iconPaths.forEach((relPath) => {
     const absPath = path.join(protoRoot, relPath);
@@ -792,4 +825,146 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
   const supRes = ArkEngine.executePlayerPhase(supState, createSeqRng([], 0.9));
   const supEv = supRes.events.find((e) => e.type === 'ally_support');
   assert.ok(supEv && Array.isArray(supEv.buffs) && supEv.buffs.length === 1);
+});
+
+test('13. セクター内複数戦・予兆％ランダムボス遭遇・固有ボス3体・整備ドック（パーツ着脱/移植・4種整備）', () => {
+  // 13-A: 1戦目(35%外れ)→2戦目(70%外れ)→3戦目(100%確定ボス戦)と固有ボス検証
+  {
+    const state = createDraftedState(['glitch_frag', 'vanguard_blade', 'hex_intruder']);
+    const ally = state.allies[0];
+    assert.equal(state.encounter, 1);
+    assert.equal(state.isBossEncounter, false);
+    assert.equal(ArkEngine.getNextBossEncounterChance(state), 0.35);
+
+    // 戦闘中はパーツ取り外し不可
+    assert.equal(ArkEngine.unequipPart(state, ally.id, 0).ok, false);
+
+    // 1戦目クリア → 2戦目で 0.8 >= 0.35 を引き通常戦継続
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies.forEach((e) => { e.hp = 5; });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
+    assert.equal(ArkEngine.unequipPart(state, ally.id, 0).ok, false);
+
+    const enc2 = ArkEngine.proceedToNextWave(state, createSeqRng([0.8, 0.1, 0.2, 0.3], 0.9));
+    assert.equal(enc2.encounter, 2);
+    assert.equal(enc2.isBossEncounter, false);
+    assert.equal(ArkEngine.getNextBossEncounterChance(state), 0.7);
+
+    // 2戦目クリア → 3戦目で 0.8 >= 0.7 を引き通常戦継続
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies.forEach((e) => { e.hp = 5; });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
+    const enc3 = ArkEngine.proceedToNextWave(state, createSeqRng([0.8, 0.1, 0.2, 0.3], 0.9));
+    assert.equal(enc3.encounter, 3);
+    assert.equal(enc3.isBossEncounter, false);
+    assert.equal(ArkEngine.getNextBossEncounterChance(state), 1.0);
+
+    // 3戦目クリア → 4戦目は 100% 確定でセクター1固有ボス「スクラップ・タイタン」戦
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies.forEach((e) => { e.hp = 5; });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
+    const enc4 = ArkEngine.proceedToNextWave(state, createSeqRng([], 0.9));
+    assert.equal(enc4.encounter, 4);
+    assert.equal(enc4.isBossEncounter, true);
+    assert.equal(state.enemies.some((e) => e.templateId === 'scrap_titan' && e.isBoss), true);
+
+    // セクター2・3のボス編成も固有ボスが出ることを確認
+    const w2Boss = ArkData.createWaveEnemies(2, createSeqRng([], 0.5), { encounter: 2, isBossEncounter: true });
+    const w3Boss = ArkData.createWaveEnemies(3, createSeqRng([], 0.5), { encounter: 2, isBossEncounter: true });
+    assert.equal(w2Boss.enemies.some((e) => e.templateId === 'worm_mother' && e.isBoss), true);
+    assert.equal(w3Boss.enemies.some((e) => e.templateId === 'valkyrie_frame' && e.isBoss), true);
+  }
+
+  // 13-B: ボス撃破後の整備ドック（30%自動回復・パーツ取り外し＆移植・余剰自我ガード・整備4種）
+  {
+    const state = createDraftedState(['glitch_frag', 'vanguard_blade', 'hex_intruder']);
+    const ally0 = state.allies[0];
+    const ally1 = pushTestAlly(state, 'SUB-01', '移設先フレーム', 80, ['vanguard_blade']);
+
+    // ally0 に 枠+1 と 最大HP+30 を装備し、4つ目の自我を入れておく
+    const pMem = ArkData.clonePart('memory_expander');
+    pMem.instanceId = 'p_mem_rest';
+    const pHp = ArkData.clonePart('titanium_chassis');
+    pHp.instanceId = 'p_hp_rest';
+    state.partInventory.push(pMem, pHp);
+    ArkEngine.equipPart(state, 'p_mem_rest', ally0.id);
+    ArkEngine.equipPart(state, 'p_hp_rest', ally0.id);
+    assert.equal(ally0.egoSlots, 4);
+    assert.equal(ally0.maxHp, 135);
+    ally0.egos.push(ArkData.cloneEgo('pulse_turret'));
+
+    // 2戦目ボス戦へ即突入して撃破 → サルベージ → 整備ドック(REST)へ
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies.forEach((e) => { e.hp = 5; });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
+    ArkEngine.proceedToNextWave(state, createSeqRng([0.1], 0.9));
+    assert.equal(state.isBossEncounter, true);
+
+    ally0.hp = 20;
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies.forEach((e) => { e.hp = 5; });
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9)); // サルベージ時10% (+14) -> 34
+    assert.equal(state.phase, 'SALVAGE');
+
+    const toRest = ArkEngine.proceedToNextWave(state, createSeqRng([], 0.9));
+    assert.equal(toRest.enteredRest, true);
+    assert.equal(state.phase, 'REST');
+    // 自動修復30% (+41) -> 34 + 41 = 75
+    assert.equal(ally0.hp, 75);
+
+    // 余剰自我が4つある状態で memory_expander (index 0) を外そうとすると needUninstallEgo ガードが働く
+    const guardRes = ArkEngine.unequipPart(state, ally0.id, 0);
+    assert.equal(guardRes.ok, false);
+    assert.equal(guardRes.needUninstallEgo, true);
+
+    // 自我を1つ外して3つに減らすと取り外し成功し、別機体 ally1 へ移植できる
+    assert.equal(ArkEngine.uninstallEgo(state, ally0.id, 3).ok, true);
+    assert.equal(ArkEngine.unequipPart(state, ally0.id, 0).ok, true);
+    assert.equal(ally0.egoSlots, 3);
+    assert.equal(ArkEngine.equipPart(state, 'p_mem_rest', ally1.id).ok, true);
+    assert.equal(ally1.egoSlots, 4);
+
+    // 最大HP+30パーツを外すと maxHp=105 へ戻り、もし hp > maxHp ならクランプされる
+    ally0.hp = 120;
+    assert.equal(ArkEngine.unequipPart(state, ally0.id, 0).ok, true);
+    assert.equal(ally0.maxHp, 105);
+    assert.equal(ally0.hp, 105);
+
+    // 整備アクション2種（ジャンク精製 + フレーム補強）＆重複拒否＆上限2回チェック
+    const invBefore = state.partInventory.length;
+    const forgeRes = ArkEngine.performRestAction(state, 'forge_part', {}, createSeqRng([0.0]));
+    assert.equal(forgeRes.ok, true);
+    assert.equal(state.partInventory.length, invBefore + 1);
+    assert.equal(ArkEngine.performRestAction(state, 'forge_part').ok, false); // 重複禁止
+
+    const reinfRes = ArkEngine.performRestAction(state, 'reinforce_frame', { allyId: ally0.id });
+    assert.equal(reinfRes.ok, true);
+    assert.equal(ally0.maxHp, 120);
+    assert.equal(state.restSession.actionsRemaining, 0);
+
+    // 3回目は回数上限により拒否
+    assert.equal(ArkEngine.performRestAction(state, 'full_repair').ok, false);
+
+    // 次セクター（セクター2-1）へ出撃できる
+    const nextSec = ArkEngine.leaveRestPhase(state, createSeqRng([], 0.9));
+    assert.equal(nextSec.ok, true);
+    assert.equal(state.wave, 2);
+    assert.equal(state.encounter, 1);
+    assert.equal(state.isBossEncounter, false);
+    assert.equal(state.phase, 'PLAYER');
+  }
+
+  // 13-C: full_repair と supply_drop の効果確認
+  {
+    const state = createDraftedState(['glitch_frag', 'vanguard_blade', 'hex_intruder']);
+    state.phase = 'REST';
+    state.restSession = { actionsRemaining: 2, usedActionIds: [], autoHealReports: [] };
+    state.allies[0].hp = 30;
+    const prevOverclock = state.items.overclock;
+
+    assert.equal(ArkEngine.performRestAction(state, 'full_repair').ok, true);
+    assert.equal(state.allies[0].hp, state.allies[0].maxHp);
+    assert.equal(ArkEngine.performRestAction(state, 'supply_drop').ok, true);
+    assert.equal(state.items.overclock, prevOverclock + 1);
+  }
 });

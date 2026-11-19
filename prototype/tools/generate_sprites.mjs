@@ -462,6 +462,114 @@ const SPRITES = {
     '................................',
     '................................',
     '................................'
+  ],
+
+  // 13. 【BOSS】スクラップ・タイタン：大型解体クロー＋シアン炉心を持つ重装甲工場ボス
+  scrap_titan: [
+    '.......................ddd......',
+    '......................dmmmd.....',
+    '........dddd.........dshhhsd....',
+    '.......dmmmmd..ddddd..dmmmd.....',
+    '......dsmhhmsddmmmmmsd.drr......',
+    '.....dsmmmmmmmmmddddmsd.ro......',
+    '....dsmmmmdsmmmmmdcccdmsd.d.....',
+    '...doyyyod.dsmmmdcccccdmsd......',
+    '..doyyyood.dsmmdccwwtccmsd......',
+    '.doyyooood.dsmmdccwwtccmsd......',
+    'doyyo..ddd.dsmmmdcccccdmsd......',
+    'dyyo.......dsmmmmdddddmmsd......',
+    'dyyb..dd...dsmmoouuyyoommd......',
+    'doyb.dyyd..dsmmoouurruoomd......',
+    '.dob.doyyd.dsmmoorreeeroomd.....',
+    '..dd..doyd..dsmmddddddddmsd.....',
+    '......dyod..dsmmdccccccdmsd.....',
+    '.......dd...dsmmdttttttdmsd.....',
+    '............dsmmddddddddmsd.....',
+    '...........dmmmsd......dmmsd....',
+    '..........dsmmmd........dmmsd...',
+    '.........dsmmmd..........dmmd...',
+    '........dsmmmd............dmmsd.',
+    '........dmmmd..............dmmd.',
+    '.......dsmmsd..............dsmmd',
+    '......dmmmmd...............dmmmd',
+    '.....dsmmmmd...............dsmmd',
+    '....dmmmmmmd...............dmmmd',
+    '....dddddddd...............ddddd',
+    '................................',
+    '................................',
+    '................................'
+  ],
+
+  // 14. 【BOSS】ワーム・マザー：垂れコード触手と腐食コア・5本脚を持つネットワーク層ボス
+  worm_mother: [
+    '................................',
+    '....dddddddd....................',
+    '...dmmoyyooooddd................',
+    '..dctd.dsmmmmhhsdd..............',
+    '..dc.d...dsmmmmmmhsd............',
+    '..dt......dsmmmttccmsd..........',
+    '..dc.......dsmmtccwccmsd........',
+    '..dt........dmmdccwwtcmd........',
+    '..dc........dsmmdttccmsd........',
+    '..d........dsmmmdddddmmsd.......',
+    '..........dsmmmhhmmmmmmmsd......',
+    '....dddd..dsmmmdccccccdmmsd.....',
+    '...dtcccd.dsmmmdccwwccdmmsd.....',
+    '..doyyooodsmmmdmddddddmmmsd.....',
+    '.doyyyyyyoommmdoouuyyoommmsd....',
+    'doyyyyyyyoooommdoorrruommmmsd...',
+    'dyyyyooooobbdddddddddddmmmmsd...',
+    'duyoobbbbeed.dsmmd.dsmmd.dmsd...',
+    '.deebbeeeed..dmmd...dmmd..dmd...',
+    '..dddddddd..dsmmd...dsmmd.dmsd..',
+    '....ddddd...dmmd..dddmmd..dmmmd.',
+    '...........dsmmd.dsmmmd...dmmmd.',
+    '...........dmmd..dmmd......dmmd.',
+    '..........dsmmd..dsmmd.....dmsd.',
+    '..........dmmd....dmmd......dmd.',
+    '.........dsmmd....dsmmd.....dmd.',
+    '.........dddd......dddd.....ddd.',
+    '................................',
+    '................................',
+    '................................',
+    '................................',
+    '................................'
+  ],
+
+  // 15. 【BOSS】ヴァルキリー・フレーム：シアン翼ブレード＋ランス装備の高機動人型ボス
+  valkyrie_frame: [
+    '.............ddd................',
+    '............dhhhd.........cc....',
+    '...........dsmmmmsd......ctt....',
+    '..........dsmccwwmsd....cctd....',
+    '..........dsmccctmsd...cctd...cc',
+    '...........dsmmmmsd...cctd...ctt',
+    '............ddmdd....cctd...cctd',
+    '..........dddsmmddd.cctd...cctd.',
+    '.........dsmmmhhmmmsctd...cctd..',
+    '........dsmmmddddddmsd...cctd...',
+    '.......dsmmd.dsmmmmsd...dttd....',
+    '......dsmmd..dsmccmsd..ddsd.....',
+    'ccctddmmmd...dsmccmsd.dsmmd.....',
+    'wwwctsmmmd...dsmmmsd..dmmd......',
+    'ccctddmmddddddddmmsd............',
+    '......dmmdd..douyood............',
+    '.......dd....douruod............',
+    '.............dsmmmmsd...........',
+    '............dsmmd.dmmsd.........',
+    '...........dsmmd...dmmsd........',
+    '...........dmmd.....dmmd........',
+    '..........dsmmd.....dmmsd.......',
+    '..........dmmd.......dmmd.......',
+    '.........dsmmd.......dmmsd......',
+    '.........dmmd.........dmmd......',
+    '........dsmmd.........dmmsd.....',
+    '........dmmmmd........dmmmmd....',
+    '.......dddddd..........dddddd...',
+    '................................',
+    '................................',
+    '................................',
+    '................................'
   ]
 };
 
@@ -654,11 +762,11 @@ function rasterizeGridRgba(rows) {
 }
 
 /**
- * 4x3 コンタクトシート PNG を生成する（透過部分はチャコールで合成して視認確認用に出力）
+ * コンタクトシート PNG を生成する（透過部分はチャコールで合成して視認確認用に出力）
  */
 function buildContactSheet(spriteEntries) {
   const cols = 4;
-  const rowsCount = 3;
+  const rowsCount = Math.ceil(spriteEntries.length / cols);
   const cell = SPRITE_SIZE * SCALE;
   const gap = 4;
   const width = cols * cell + (cols - 1) * gap;

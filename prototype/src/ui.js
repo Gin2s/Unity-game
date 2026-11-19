@@ -41,6 +41,7 @@
       sectorLabel: doc.getElementById('sector-label'),
       waveTitle: doc.getElementById('wave-title'),
       turnLabel: doc.getElementById('turn-label'),
+      bossSignalPill: doc.getElementById('boss-signal-pill'),
       phaseFlow: doc.getElementById('phase-flow'),
       battleStage: doc.getElementById('battle-stage'),
       stageBg: doc.getElementById('stage-bg'),
@@ -92,6 +93,13 @@
       partsModalCloseBtn: doc.getElementById('parts-modal-close-btn'),
       partsInventoryList: doc.getElementById('parts-inventory-list'),
       partsAlliesSummary: doc.getElementById('parts-allies-summary'),
+      restModal: doc.getElementById('rest-modal'),
+      restSubtitle: doc.getElementById('rest-subtitle'),
+      restActionsCounter: doc.getElementById('rest-actions-counter'),
+      restActionsGrid: doc.getElementById('rest-actions-grid'),
+      restPartsInventory: doc.getElementById('rest-parts-inventory'),
+      restAlliesPanel: doc.getElementById('rest-allies-panel'),
+      restNextSectorBtn: doc.getElementById('rest-next-sector-btn'),
       resultModal: doc.getElementById('result-modal'),
       resultTitle: doc.getElementById('result-title'),
       resultSummary: doc.getElementById('result-summary'),
@@ -186,13 +194,15 @@
       const currentStep = flowOverride || state.phase;
       const steps = els.phaseFlow.querySelectorAll('.flow-step');
       steps.forEach(function (el) {
-        el.classList.remove('active', 'active-enemy', 'active-salvage');
+        el.classList.remove('active', 'active-enemy', 'active-salvage', 'active-rest');
         const step = el.getAttribute('data-step');
         if (step === currentStep) {
           if (currentStep === 'ENEMY' || currentStep === 'DEFEAT') {
             el.classList.add('active-enemy');
           } else if (currentStep === 'SALVAGE' || currentStep === 'VICTORY') {
             el.classList.add('active-salvage');
+          } else if (currentStep === 'REST') {
+            el.classList.add('active-rest');
           } else {
             el.classList.add('active');
           }
@@ -720,14 +730,30 @@
       els.salvagePanel.classList.remove('hidden');
       els.salvageVictoryBtn.classList.toggle('hidden', !state.campaignCleared);
 
-      els.salvageSubtitle.textContent = state.campaignCleared
-        ? 'セクター' + state.wave + ' を制圧しました！回収した自我やパーツを組み込んでから「制覇リザルトへ」またはエンドレス領域へ進めます。'
-        : '撃破した敵のバックアップ自我やパーツを回収しました。組み込み・整理後に次のセクターへ進んでください。';
+      const nextBossPct = Math.round(engine.getNextBossEncounterChance(state) * 100);
+      if (state.isBossEncounter) {
+        els.salvageNextBtn.textContent = '整備ドック（休憩フェーズ）へ ▶';
+      } else if (nextBossPct >= 100) {
+        els.salvageNextBtn.textContent = '⚠ ボス戦へ突入！(100%) ▶';
+      } else {
+        els.salvageNextBtn.textContent = '次の戦闘へ（BOSS接近 ' + nextBossPct + '%） ▶';
+      }
+
+      if (state.campaignCleared) {
+        els.salvageSubtitle.textContent =
+          'セクター' + state.wave + ' の中枢ボスを撃破しました！回収した自我やパーツを組み込んでから「制覇リザルトへ」または整備ドック経由でエンドレス領域へ進めます。';
+      } else if (state.isBossEncounter) {
+        els.salvageSubtitle.textContent =
+          'セクター' + state.wave + ' ボスを撃破！回収後に整備ドック（休憩フェーズ：HP30%回復＆パーツ換装・メニュー2選択）へ進みます。';
+      } else {
+        els.salvageSubtitle.textContent =
+          '撃破した敵のバックアップ自我やパーツを回収しました（次の戦闘でセクターボス出現率 ' + nextBossPct + '%）。';
+      }
 
       const livingAllies = engine.getLivingAllies(state);
 
       if (state.salvagePool.length === 0) {
-        els.salvagePoolList.innerHTML = '<div class="salvage-card">回収待ちの自我データはありません。次のセクターへ進めます。</div>';
+        els.salvagePoolList.innerHTML = '<div class="salvage-card">回収待ちの自我データはありません。先へ進めます。</div>';
       } else {
         els.salvagePoolList.innerHTML = state.salvagePool
           .map(function (item) {
@@ -828,6 +854,131 @@
                   );
                 })
                 .join('') +
+            '</div>'
+          );
+        })
+        .join('');
+    }
+
+    function renderRestModal() {
+      if (isBusy || state.phase !== 'REST') {
+        els.restModal.classList.add('hidden');
+        return;
+      }
+
+      els.restModal.classList.remove('hidden');
+      const session = state.restSession || {
+        actionsRemaining: 0,
+        usedActionIds: [],
+        autoHealReports: []
+      };
+      const livingAllies = engine.getLivingAllies(state);
+
+      els.restActionsCounter.textContent =
+        '残り整備: ' + session.actionsRemaining + ' / ' + data.CONFIG.REST_ACTION_LIMIT;
+      const healSummary = (session.autoHealReports && session.autoHealReports.length > 0)
+        ? '自動修復(30%): ' + session.autoHealReports.join(', ') + ' ｜ '
+        : '';
+      els.restSubtitle.textContent =
+        healSummary + '普段は外せないパーツの取り外し・別機体への移植が自由に行えます。下のメニューからあと ' + session.actionsRemaining + ' つ選択可能。';
+
+      const restActions = Object.values(data.REST_ACTIONS || {});
+      els.restActionsGrid.innerHTML = restActions
+        .map(function (act) {
+          const isUsed = session.usedActionIds.indexOf(act.id) !== -1;
+          const noTurnsLeft = session.actionsRemaining <= 0;
+          let actionButtonsHtml = '';
+          if (act.requiresAllyTarget) {
+            actionButtonsHtml = '<div class="salvage-install-row">' +
+              livingAllies
+                .map(function (ally) {
+                  const dis = isUsed || noTurnsLeft;
+                  return (
+                    '<button type="button" class="btn btn-small btn-accent" ' +
+                    'data-rest-action="perform-action" data-rest-action-id="' + escapeHtml(act.id) + '" ' +
+                    'data-ally-id="' + escapeHtml(ally.id) + '"' + (dis ? ' disabled' : '') + '>' +
+                    escapeHtml(ally.code) + 'を補強</button>'
+                  );
+                })
+                .join('') +
+              '</div>';
+          } else {
+            const dis = isUsed || noTurnsLeft;
+            actionButtonsHtml =
+              '<button type="button" class="btn btn-small btn-accent" ' +
+              'data-rest-action="perform-action" data-rest-action-id="' + escapeHtml(act.id) + '"' + (dis ? ' disabled' : '') + '>' +
+              (isUsed ? '実施済み' : 'この整備を実施') +
+              '</button>';
+          }
+
+          return (
+            '<div class="rest-action-card' + (isUsed ? ' is-used' : '') + '">' +
+              '<div>' +
+                '<div class="rest-action-head">' +
+                  '<strong>' + escapeHtml(act.name) + '</strong>' +
+                  '<span class="part-tag">' + escapeHtml(act.shortName) + '</span>' +
+                '</div>' +
+                '<div class="panel-hint">' + escapeHtml(act.description) + '</div>' +
+              '</div>' +
+              actionButtonsHtml +
+            '</div>'
+          );
+        })
+        .join('');
+
+      els.restPartsInventory.innerHTML = renderPartInventoryHtml(state.partInventory, livingAllies);
+
+      els.restAlliesPanel.innerHTML = state.allies
+        .map(function (ally) {
+          if (ally.lost) {
+            return (
+              '<div class="deck-card lost-unit">' +
+                '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+                '<span class="status-tag tag-lost">永久ロスト済み</span>' +
+              '</div>'
+            );
+          }
+          const canRemoveEgo = ally.egos.length > 1;
+          const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
+          const parts = ally.parts || [];
+          const partsHtml = parts.length > 0
+            ? parts
+                .map(function (p, idx) {
+                  return (
+                    '<div class="rest-part-row">' +
+                      '<span><strong>' + escapeHtml(p.name) + '</strong> (' + escapeHtml(p.shortName) + ')</span>' +
+                      '<button type="button" class="btn btn-small btn-ghost" ' +
+                      'data-rest-action="unequip-part" data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                      'data-part-index="' + idx + '">取り外す</button>' +
+                    '</div>'
+                  );
+                })
+                .join('')
+            : '<div class="panel-hint">装着中の改造パーツなし</div>';
+
+          const egosHtml = ally.egos
+            .map(function (ego, idx) {
+              return (
+                '<div class="deck-ego-row">' +
+                  '<span>' + escapeHtml(ego.name) + ' (' + escapeHtml(ego.normalSkill.name) + ')</span>' +
+                  '<button type="button" class="btn btn-small btn-ghost" ' +
+                  'data-rest-action="uninstall-ego" data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                  'data-ego-index="' + idx + '"' + (canRemoveEgo ? '' : ' disabled') + '>外す</button>' +
+                '</div>'
+              );
+            })
+            .join('');
+
+          return (
+            '<div class="deck-card">' +
+              '<div class="unit-top">' +
+                '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+                '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + egoSlots + ' ｜ パーツ ' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '</span>' +
+              '</div>' +
+              '<div class="panel-hint">装着パーツ（取り外して他機体へ移植可）:</div>' +
+              partsHtml +
+              '<div class="panel-hint">搭載自我:</div>' +
+              egosHtml +
             '</div>'
           );
         })
@@ -1116,7 +1267,8 @@
 
       const themeMeta = (data.SECTOR_THEMES && data.SECTOR_THEMES[themeKey]) || {};
       if (els.stageSectorTag) {
-        els.stageSectorTag.textContent = (themeMeta.camCode || 'CAM-01') + ' // ' + state.waveTitle;
+        const encTag = '[' + state.wave + '-' + (state.encounter || 1) + (state.isBossEncounter ? ' ⚠BOSS' : '') + ']';
+        els.stageSectorTag.textContent = (themeMeta.camCode || 'CAM-01') + ' // ' + state.waveTitle + ' ' + encTag;
       }
 
       const phaseCode = flowOverride || state.phase;
@@ -1126,6 +1278,7 @@
         PLAYER_EXEC: 'EXECUTING COMMAND',
         ENEMY: 'ENEMY PHASE // BUG',
         SALVAGE: 'SECTOR CLEAR',
+        REST: 'MAINTENANCE DOCK',
         VICTORY: 'OPERATION COMPLETE',
         DEFEAT: 'SIGNAL LOST'
       };
@@ -1134,6 +1287,7 @@
         els.stagePhaseTag.classList.toggle('is-enemy', phaseCode === 'ENEMY' || phaseCode === 'DEFEAT');
       }
 
+      els.battleStage.classList.toggle('is-boss-battle', Boolean(state.isBossEncounter));
       els.battleStage.classList.toggle('stage-shake', Boolean(activeStageFx && activeStageFx.shake));
 
       if (els.stageCallout) {
@@ -1239,10 +1393,28 @@
     function render() {
       ensureSelectedAlly();
       const shownTurn = displayTurnOverride !== null ? displayTurnOverride : state.turn;
-      els.sectorLabel.textContent = 'SECTOR ' + state.wave + (state.endlessMode ? ' [ENDLESS]' : '');
+      els.sectorLabel.textContent =
+        'SECTOR ' + state.wave + '-' + (state.encounter || 1) +
+        (state.isBossEncounter ? ' [BOSS]' : '') +
+        (state.endlessMode ? ' [ENDLESS]' : '');
       els.waveTitle.textContent = state.waveTitle;
       els.turnLabel.textContent = 'TURN ' + shownTurn;
       els.speedToggleBtn.textContent = instantMode ? '演出: 即時' : '演出: 通常';
+
+      if (els.bossSignalPill) {
+        if (state.isBossEncounter) {
+          els.bossSignalPill.textContent = '⚠ BOSS ENCOUNTER';
+          els.bossSignalPill.className = 'boss-signal-pill is-danger';
+        } else if (state.phase === 'REST') {
+          els.bossSignalPill.textContent = 'MAINTENANCE DOCK';
+          els.bossSignalPill.className = 'boss-signal-pill';
+        } else {
+          const bossPct = Math.round(engine.getNextBossEncounterChance(state) * 100);
+          els.bossSignalPill.textContent = bossPct >= 100 ? '⚠ 次戦BOSS確定(100%)' : '次戦BOSS: ' + bossPct + '%';
+          els.bossSignalPill.className =
+            'boss-signal-pill' + (bossPct >= 100 ? ' is-danger' : (bossPct >= 70 ? ' is-warn' : ''));
+        }
+      }
 
       renderPhaseFlow();
       renderBattleStage();
@@ -1254,6 +1426,7 @@
       renderDraftModal();
       renderPartsModal();
       renderSalvageModal();
+      renderRestModal();
       renderResultModal();
     }
 
@@ -1863,6 +2036,67 @@
         const res = engine.proceedToNextWave(state);
         setStatus(res.ok ? '' : res.error);
         if (res.ok) {
+          if (res.enteredRest) {
+            tickerKind = 'part';
+            tickerMessage = 'セクター' + state.wave + ' ボス撃破！整備ドックへ進入しました。';
+          } else if (res.isBossEncounter) {
+            tickerKind = 'enemy';
+            tickerMessage = '⚠ 警報：セクター' + state.wave + ' ボス遭遇！！';
+          } else {
+            tickerKind = 'system';
+            tickerMessage = state.waveTitle + ' [戦闘 ' + state.encounter + '] に進入しました！';
+          }
+        }
+        render();
+      });
+
+      // 整備ドックモーダル操作（パーツ装着/破棄/取り外し・自我整理・4種整備アクション・次セクター出撃）
+      els.restModal.addEventListener('click', function (e) {
+        if (handlePartActionClick(e)) {
+          return;
+        }
+        const btn = e.target.closest('[data-rest-action]');
+        if (!btn) {
+          return;
+        }
+        const restAction = btn.getAttribute('data-rest-action');
+        if (restAction === 'perform-action') {
+          const actionId = btn.getAttribute('data-rest-action-id');
+          const allyId = btn.getAttribute('data-ally-id');
+          const res = engine.performRestAction(state, actionId, { allyId: allyId });
+          setStatus(res.ok ? res.message : res.error);
+          if (res.ok) {
+            tickerKind = 'part';
+            tickerMessage = res.message;
+          }
+          render();
+          return;
+        }
+        if (restAction === 'unequip-part') {
+          const allyId = btn.getAttribute('data-ally-id');
+          const partIndex = Number(btn.getAttribute('data-part-index'));
+          const res = engine.unequipPart(state, allyId, partIndex);
+          setStatus(res.ok ? res.message : res.error);
+          if (res.ok) {
+            tickerKind = 'part';
+            tickerMessage = res.message;
+          }
+          render();
+          return;
+        }
+        if (restAction === 'uninstall-ego') {
+          const allyId = btn.getAttribute('data-ally-id');
+          const egoIndex = Number(btn.getAttribute('data-ego-index'));
+          const res = engine.uninstallEgo(state, allyId, egoIndex);
+          setStatus(res.ok ? res.message : res.error);
+          render();
+        }
+      });
+
+      els.restNextSectorBtn.addEventListener('click', function () {
+        const res = engine.leaveRestPhase(state);
+        setStatus(res.ok ? '' : res.error);
+        if (res.ok) {
           tickerKind = 'system';
           tickerMessage = state.waveTitle + ' に進入しました！';
         }
@@ -1891,6 +2125,7 @@
         }
         closeOverclockModal();
         els.partsModal.classList.add('hidden');
+        els.restModal.classList.add('hidden');
         draftSelection.clear();
         state = engine.createGameState();
         selectedAllyId = null;

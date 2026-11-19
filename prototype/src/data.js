@@ -38,7 +38,44 @@
     MAX_SHIELD: 35,
     MIN_BUG_RATE: 15,
     MAX_BUG_RATE: 85,
-    BOSS_WAVE: 4
+    BOSS_WAVE: 4,
+    BOSS_ENCOUNTER_CHANCES: [0, 0.35, 0.7, 1.0],
+    MAX_ENCOUNTERS_PER_SECTOR: 4,
+    REST_AUTO_HEAL_RATIO: 0.3,
+    REST_ACTION_LIMIT: 2,
+    REST_REINFORCE_MAX_HP_BONUS: 15
+  };
+
+  // ボス撃破後の整備ドック（休憩フェーズ）で2つまで選べる整備アクション定義
+  const REST_ACTIONS = {
+    full_repair: {
+      id: 'full_repair',
+      name: '精密オーバーホール',
+      shortName: '全機HP100%修復',
+      requiresAllyTarget: false,
+      description: '生存しているすべての味方機体のHPを最大値まで完全修復する。'
+    },
+    supply_drop: {
+      id: 'supply_drop',
+      name: '戦術物資の緊急補充',
+      shortName: '全アイテム+1',
+      requiresAllyTarget: false,
+      description: '解除セル・再ドロー・ブースター・修復ゲルの全4アイテムを各1個補充する。'
+    },
+    forge_part: {
+      id: 'forge_part',
+      name: 'ジャンク工房精製',
+      shortName: '改造パーツ+1',
+      requiresAllyTarget: false,
+      description: '回収ジャンクから改造パーツを1個精製し、パーツインベントリへ追加する。'
+    },
+    reinforce_frame: {
+      id: 'reinforce_frame',
+      name: 'フレーム補強溶接',
+      shortName: '単機最大HP+15',
+      requiresAllyTarget: true,
+      description: '指定した生存味方機体1機の最大HPと現在HPを恒久的に+15底上げする。'
+    }
   };
 
   // セクターごとのドット背景・環境ビジュアルテーマ定義
@@ -122,7 +159,15 @@
   };
 
   // 初期ドラフトで序盤から出るとバランスが崩壊する後半・ボス級自我は除外する
-  const DRAFT_EXCLUDED_EGO_IDS = ['ego_ark_zero', 'ego_executioner', 'ego_sentinel', 'ego_mirror'];
+  const DRAFT_EXCLUDED_EGO_IDS = [
+    'ego_ark_zero',
+    'ego_executioner',
+    'ego_sentinel',
+    'ego_mirror',
+    'ego_scrap_titan',
+    'ego_worm_mother',
+    'ego_valkyrie'
+  ];
 
   // 自我スロットが埋まっていない空き枠を引いたときに出る弱い攻撃（強い手札のみの固定化を防ぐ）
   const EMPTY_SLOT_SKILL = {
@@ -1003,6 +1048,123 @@
         isUltimate: true,
         description: '敵全体にシールド貫通56ダメージ＋バグ度+35%＋脆弱(2T)＋論理爆弾付与。'
       }
+    },
+    ego_scrap_titan: {
+      id: 'ego_scrap_titan',
+      name: '解体炉心AI [BOSS]',
+      role: 'attack',
+      source: 'enemy',
+      description: '廃棄工場ボスから抽出した重解体AI。敵全体を重圧で粉砕する。',
+      normalSkill: {
+        id: 'ego_scrap_titan_n',
+        name: 'クラッシャー・クロー',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 26,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 1,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体に26ダメージ＋脆弱(1T)を付与。'
+      },
+      ultimateSkill: {
+        id: 'ego_scrap_titan_u',
+        name: '★重機解体プレス',
+        type: 'attack',
+        targetType: 'all_enemies',
+        power: 34,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 1,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵全体にシールド貫通34ダメージ＋脆弱(1T)。'
+      }
+    },
+    ego_worm_mother: {
+      id: 'ego_worm_mother',
+      name: '感染母体AI [BOSS]',
+      role: 'hack',
+      source: 'enemy',
+      description: '汚染ネットワーク層ボスの自我。高密度のバグと論理爆弾をばら撒く。',
+      normalSkill: {
+        id: 'ego_worm_mother_n',
+        name: 'ワーム拡散パルス',
+        type: 'hack',
+        targetType: 'all_enemies',
+        power: 12,
+        shield: 0,
+        heal: 0,
+        bugDelta: 18,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵全体に12ダメージ＋バグ度+18%。'
+      },
+      ultimateSkill: {
+        id: 'ego_worm_mother_u',
+        name: '★深層ワーム氾濫',
+        type: 'hack',
+        targetType: 'all_enemies',
+        power: 28,
+        shield: 0,
+        heal: 0,
+        bugDelta: 30,
+        vulnerableTurns: 0,
+        applyLogicBomb: true,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵全体に28ダメージ＋バグ度+30%＋論理爆弾付与。'
+      }
+    },
+    ego_valkyrie: {
+      id: 'ego_valkyrie',
+      name: '戦乙女戦闘AI [BOSS]',
+      role: 'attack',
+      source: 'enemy',
+      description: '暴走機甲回廊ボスの高機動演算自我。シールドを貫き戦場を殲滅する。',
+      normalSkill: {
+        id: 'ego_valkyrie_n',
+        name: '蒼穹パイルランス',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 32,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体にシールド貫通32ダメージ。'
+      },
+      ultimateSkill: {
+        id: 'ego_valkyrie_u',
+        name: '★蒼穹ランス・オーバードライブ',
+        type: 'attack',
+        targetType: 'all_enemies',
+        power: 46,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 2,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵全体にシールド貫通46ダメージ＋脆弱(2T)。'
+      }
     }
   };
 
@@ -1190,38 +1352,91 @@
         { id: 'az_2', name: '終末オーバークロック', power: 40, recoilPower: 26, shield: 0, unstable: true },
         { id: 'az_3', name: '中枢防壁＆照射', power: 25, recoilPower: 16, shield: 20, unstable: false }
       ]
+    },
+    scrap_titan: {
+      templateId: 'scrap_titan',
+      name: '【BOSS】スクラップ・タイタン',
+      hp: 118,
+      baseBugRate: 20,
+      salvageEgoId: 'ego_scrap_titan',
+      dropPartId: 'titanium_chassis',
+      isBoss: true,
+      iconPath: 'visual/enemies/scrap_titan.png',
+      skills: [
+        { id: 'st_b1', name: '解体ギロチン爪', power: 20, recoilPower: 14, shield: 0, unstable: false },
+        { id: 'st_b2', name: '炉心暴走プレス', power: 25, recoilPower: 18, shield: 0, unstable: true },
+        { id: 'st_b3', name: '廃鉄バルク展開', power: 16, recoilPower: 11, shield: 16, unstable: false }
+      ]
+    },
+    worm_mother: {
+      templateId: 'worm_mother',
+      name: '【BOSS】ワーム・マザー',
+      hp: 145,
+      baseBugRate: 28,
+      salvageEgoId: 'ego_worm_mother',
+      dropPartId: 'dual_core_cpu',
+      isBoss: true,
+      iconPath: 'visual/enemies/worm_mother.png',
+      skills: [
+        { id: 'wm_b1', name: '侵食コード鞭', power: 21, recoilPower: 15, shield: 0, unstable: false },
+        { id: 'wm_b2', name: 'プロトコル破砕波', power: 29, recoilPower: 21, shield: 0, unstable: true },
+        { id: 'wm_b3', name: 'データ殻防壁＆放電', power: 18, recoilPower: 12, shield: 16, unstable: false }
+      ]
+    },
+    valkyrie_frame: {
+      templateId: 'valkyrie_frame',
+      name: '【BOSS】ヴァルキリー・フレーム',
+      hp: 170,
+      baseBugRate: 22,
+      salvageEgoId: 'ego_valkyrie',
+      dropPartId: 'overclock_capacitor',
+      isBoss: true,
+      iconPath: 'visual/enemies/valkyrie_frame.png',
+      skills: [
+        { id: 'vf_b1', name: 'シアン・ランス突撃', power: 26, recoilPower: 17, shield: 0, unstable: false },
+        { id: 'vf_b2', name: 'オーバードライブ斬閃', power: 35, recoilPower: 24, shield: 0, unstable: true },
+        { id: 'vf_b3', name: '翼ブレード防壁撃', power: 22, recoilPower: 15, shield: 18, unstable: false }
+      ]
     }
   };
 
-  // 全4セクター（右側にA・B・Cの3体が並ぶ）
+  // 全4セクター（各セクター複数戦：1戦目基本編成・通常抽選プール・固有ボス戦編成を保持）
   const WAVES = [
     {
       wave: 1,
       title: 'セクター1：廃棄工場エリア',
       theme: 'factory',
       bgPath: SECTOR_THEMES.factory.bgPath,
-      enemyTemplateIds: ['rust_drone', 'jammer_bit', 'scrap_turret']
+      enemyTemplateIds: ['rust_drone', 'jammer_bit', 'scrap_turret'],
+      normalPool: ['rust_drone', 'jammer_bit', 'scrap_turret', 'glitch_sniper'],
+      bossFormationIds: ['rust_drone', 'scrap_titan', 'scrap_turret']
     },
     {
       wave: 2,
       title: 'セクター2：汚染ネットワーク層',
       theme: 'network',
       bgPath: SECTOR_THEMES.network.bgPath,
-      enemyTemplateIds: ['glitch_sniper', 'logic_bomber', 'mend_spider']
+      enemyTemplateIds: ['glitch_sniper', 'logic_bomber', 'mend_spider'],
+      normalPool: ['glitch_sniper', 'logic_bomber', 'mend_spider', 'jammer_bit'],
+      bossFormationIds: ['jammer_bit', 'worm_mother', 'mend_spider']
     },
     {
       wave: 3,
       title: 'セクター3：暴走機甲回廊',
       theme: 'corridor',
       bgPath: SECTOR_THEMES.corridor.bgPath,
-      enemyTemplateIds: ['virus_hound', 'overload_core', 'hunter_mech']
+      enemyTemplateIds: ['virus_hound', 'overload_core', 'hunter_mech'],
+      normalPool: ['virus_hound', 'overload_core', 'hunter_mech', 'glitch_sniper'],
+      bossFormationIds: ['virus_hound', 'valkyrie_frame', 'overload_core']
     },
     {
       wave: 4,
       title: 'セクター4：中枢コア【最終防衛線】',
       theme: 'core',
       bgPath: SECTOR_THEMES.core.bgPath,
-      enemyTemplateIds: ['mirage_phantom', 'ark_zero', 'aegis_sentinel']
+      enemyTemplateIds: ['mirage_phantom', 'hunter_mech', 'aegis_sentinel'],
+      normalPool: ['mirage_phantom', 'hunter_mech', 'aegis_sentinel', 'overload_core'],
+      bossFormationIds: ['mirage_phantom', 'ark_zero', 'aegis_sentinel']
     }
   ];
 
@@ -1266,46 +1481,68 @@
   }
 
   /**
-   * セクター番号に応じた敵A・B・Cのインスタンス配列を生成する
+   * セクター番号とエンカウント（通常戦 / ボス戦）に応じた敵A・B・Cのインスタンス配列を生成する
    * Wave 5 以降はエンドレス検証用にHP・攻撃力を段階スケーリングする
    */
-  function createWaveEnemies(waveNumber, rng) {
+  function createWaveEnemies(waveNumber, rng, options) {
     const randomFn = typeof rng === 'function' ? rng : Math.random;
+    const opts = options || {};
+    const encounter = opts.encounter || 1;
+    const isBossEncounter = Boolean(opts.isBossEncounter);
+
     let templateIds;
-    let scale = 1;
+    let waveScale = 1;
     let title;
     let theme;
     let bgPath;
 
     if (waveNumber <= WAVES.length) {
       const waveDef = WAVES[waveNumber - 1];
-      templateIds = waveDef.enemyTemplateIds;
       title = waveDef.title;
       theme = waveDef.theme;
       bgPath = waveDef.bgPath;
+
+      if (isBossEncounter) {
+        templateIds = waveDef.bossFormationIds;
+      } else if (encounter === 1) {
+        templateIds = waveDef.enemyTemplateIds;
+      } else {
+        const pool = waveDef.normalPool || waveDef.enemyTemplateIds;
+        templateIds = ENEMY_SLOTS.map(function () {
+          return pool[Math.floor(randomFn() * pool.length)];
+        });
+      }
     } else {
-      const poolKeys = Object.keys(ENEMY_TEMPLATES).filter(function (k) {
-        return k !== 'ark_zero';
+      const normalKeys = Object.keys(ENEMY_TEMPLATES).filter(function (k) {
+        return !ENEMY_TEMPLATES[k].isBoss;
       });
+      const bossKeys = Object.keys(ENEMY_TEMPLATES).filter(function (k) {
+        return Boolean(ENEMY_TEMPLATES[k].isBoss);
+      });
+
       templateIds = ENEMY_SLOTS.map(function (_, idx) {
-        if (waveNumber % 4 === 0 && idx === 1) {
-          return 'ark_zero';
+        if (isBossEncounter && idx === 1) {
+          return bossKeys[Math.floor(randomFn() * bossKeys.length)];
         }
-        const pick = Math.floor(randomFn() * poolKeys.length);
-        return poolKeys[pick];
+        return normalKeys[Math.floor(randomFn() * normalKeys.length)];
       });
-      scale = 1 + (waveNumber - WAVES.length) * 0.18;
+
+      waveScale = 1 + (waveNumber - WAVES.length) * 0.18;
       title = 'セクター' + waveNumber + '：深層エンドレス領域';
       theme = SECTOR_THEMES.endless.key;
       bgPath = SECTOR_THEMES.endless.bgPath;
     }
+
+    // 同セクター内の2戦目以降はわずかに敵戦力を上昇させ、先へ進む緊張感を出す
+    const encScale = 1 + Math.max(0, encounter - 1) * 0.06;
+    const scale = waveScale * encScale;
 
     const enemies = templateIds.map(function (tplId, index) {
       const tpl = ENEMY_TEMPLATES[tplId];
       const slot = ENEMY_SLOTS[index];
       const scaledHp = Math.round(tpl.hp * scale);
       return {
-        id: 'enemy_' + waveNumber + '_' + slot,
+        id: 'enemy_' + waveNumber + '_' + encounter + '_' + slot,
         slot: slot,
         templateId: tpl.templateId,
         name: tpl.name,
@@ -1338,6 +1575,8 @@
       title: title,
       theme: theme,
       bgPath: bgPath,
+      encounter: encounter,
+      isBossEncounter: isBossEncounter,
       enemies: enemies
     };
   }
@@ -1345,6 +1584,7 @@
   return {
     CONFIG: CONFIG,
     SECTOR_THEMES: SECTOR_THEMES,
+    REST_ACTIONS: REST_ACTIONS,
     DRAFT_EXCLUDED_EGO_IDS: DRAFT_EXCLUDED_EGO_IDS,
     EMPTY_SLOT_SKILL: EMPTY_SLOT_SKILL,
     ITEMS: ITEMS,

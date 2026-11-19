@@ -12,9 +12,10 @@
     <header id="top-bar">
       <div class="top-left">
         <span class="app-badge">ARK // VISUAL PROTO</span>
-        <span id="sector-label" class="sector-pill">SECTOR 1</span>
+        <span id="sector-label" class="sector-pill">SECTOR 1-1</span>
         <span id="wave-title" class="wave-title">セクター1：廃棄工場エリア</span>
         <span id="turn-label" class="turn-pill">TURN 1</span>
+        <span id="boss-signal-pill" class="boss-signal-pill">次戦BOSS: 35%</span>
       </div>
       <div class="top-right">
         <button id="speed-toggle-btn" class="btn btn-ghost" type="button">演出: 通常</button>
@@ -36,6 +37,8 @@
       <span class="flow-step" data-step="ENEMY">4. 敵フェーズ (ランダム/バグ)</span>
       <span class="flow-arrow">→</span>
       <span class="flow-step" data-step="SALVAGE">5. 勝利・自我回収</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" data-step="REST">6. 整備ドック</span>
       <span class="flow-sep">|</span>
       <span class="flow-step" data-step="DEFEAT">敗北</span>
     </nav>
@@ -194,13 +197,40 @@
       </div>
     </div>
 
+    <!-- ボス撃破後の整備ドック（休憩フェーズ）モーダル -->
+    <div id="rest-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rest-title">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div>
+            <h3 id="rest-title">MAINTENANCE DOCK // 整備ドック（休憩フェーズ）</h3>
+            <p id="rest-subtitle" class="modal-desc">ボス撃破報酬：全機HP30%自動修復。普段は外せないパーツの取り外し・移植と、整備メニュー2回の選択が可能です。</p>
+          </div>
+          <div class="salvage-header-actions">
+            <span id="rest-actions-counter" class="turn-pill">残り整備: 2 / 2</span>
+            <button id="rest-next-sector-btn" class="btn btn-primary" type="button">次のセクターへ出撃 ▶</button>
+          </div>
+        </div>
+        <div id="rest-actions-grid" class="rest-actions-grid"></div>
+        <div class="salvage-layout">
+          <div class="salvage-col">
+            <h4>所持改造パーツ（装着・移植・破棄）</h4>
+            <div id="rest-parts-inventory" class="salvage-pool-list"></div>
+          </div>
+          <div class="salvage-col">
+            <h4>味方機体のパーツ取り外し・自我整理</h4>
+            <div id="rest-allies-panel" class="salvage-allies-decks"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 機体改造パーツモーダル -->
     <div id="parts-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="parts-modal-title">
       <div class="modal-card modal-wide">
         <div class="modal-header">
           <div>
             <h3 id="parts-modal-title">MECH MODIFICATION // 改造パーツ装着</h3>
-            <p class="modal-desc">敵から拾得したパーツを味方機体に装着して改造します（1機につき最大3個、ロスト時はパーツも消失）。</p>
+            <p class="modal-desc">敵から拾得したパーツを味方機体に装着して改造します（1機につき最大3個、ロスト時はパーツも消失）。※戦闘中は応急装着のみで、取り外し・別機体への移植はボス撃破後の「整備ドック」で行えます。</p>
           </div>
           <button id="parts-modal-close-btn" class="btn btn-ghost" type="button">閉じる</button>
         </div>
@@ -229,9 +259,10 @@
             <li><strong>0. 初期手札選択 &amp; 単機出撃:</strong> ゲーム開始時、初期機体 1 体（ARK-01）に載せる自我データを、ランダム提示された 6 候補から 3 つ自分で選びます。</li>
             <li><strong>1. ドロー（初期3枠固定抽選）:</strong> ターン開始時、初期3スロット（各33%）から抽選されます。自我が入っていない<strong>空き枠</strong>を引くと弱い「基礎打撃（8ダメ）」しか出ません。</li>
             <li><strong>2. 改造パーツ &amp; 分母拡張:</strong> 敵を倒すと一定確率（ボスは100%）で改造パーツを拾得します。パーツで<strong>自我枠分母+1（最大6）</strong>、<strong>最大HP+30</strong>、<strong>1ターン2回ドロー</strong>などの強化が可能です。</li>
-            <li><strong>3. アイテム &amp; 非常オーバークロック:</strong> 解除セルで★大技(1.35倍)を装填、セルが無い時も<strong>非常解除（最大HPの25%消費・パーツで軽減可）</strong>で★大技(1.45倍)を強制発動できます。</li>
-            <li><strong>4. エネミー・フェーズ（バグ＆ランダム）:</strong> 敵は誰を狙うか・何の技を使うかが完全ランダムです。バグ度に応じて「何もない空間」を殴って反動自滅・誤射します（行動は上部LIVEバーとログで確認可能）。</li>
-            <li><strong>5. ハッキング連動・乗っ取り同期 &amp; 永久ロスト:</strong> 敵撃破で低確率加入（基本5%＋バグ度×0.25%＋論理爆弾10%＋パーツ補正、上限45%、最大3体）。味方 HP 0 で<strong>機体・搭載自我・装着パーツすべて永久ロスト</strong>します。</li>
+            <li><strong>3. セクター複数戦 &amp; 予兆％ランダムボス:</strong> 各セクターでは複数回の戦闘を行い、次戦のBOSS接近率（1戦目後35% → 2戦目後70% → 3戦目後100%確定）に応じて各セクター固有ボスが出現します。</li>
+            <li><strong>4. 整備ドック（休憩フェーズ）:</strong> ボス撃破後に進入し、全機HP30%自動修復に加えて<strong>戦闘中は外せないパーツの自由な取り外し・機体間移植</strong>と、4種の整備メニュー（全修復・物資補充・パーツ精製・最大HP強化）から2つを選択できます。</li>
+            <li><strong>5. アイテム &amp; 非常オーバークロック:</strong> 解除セルで★大技(1.35倍)を装填、セルが無い時も<strong>非常解除（最大HPの25%消費・パーツで軽減可）</strong>で★大技(1.45倍)を強制発動できます。</li>
+            <li><strong>6. バグ行動・乗っ取り同期・永久ロスト:</strong> 敵はバグ度に応じて空振り自滅・誤射し、撃破時の乗っ取り加入（最大45%・上限3体）や味方HP0での<strong>永久ロスト（機体・自我・パーツ完全喪失）</strong>が発生します。</li>
           </ul>
         </div>
       </div>
