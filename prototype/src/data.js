@@ -11,7 +11,11 @@
   // ゲーム全体のバランス調整を1か所で管理するための定数群
   const CONFIG = {
     MAX_ALLIES: 3,
-    MAX_EGOS_PER_ALLY: 5,
+    BASE_EGO_SLOTS: 3,
+    MAX_EGO_SLOTS: 6,
+    MAX_PARTS_PER_ALLY: 3,
+    PART_DROP_CHANCE: 0.4,
+    BOSS_PART_DROP_CHANCE: 1.0,
     DRAFT_OFFER_COUNT: 6,
     DRAFT_PICK_COUNT: 3,
     ENEMY_RECRUIT_BASE_CHANCE: 0.05,
@@ -35,6 +39,52 @@
     MIN_BUG_RATE: 15,
     MAX_BUG_RATE: 85,
     BOSS_WAVE: 4
+  };
+
+  // 改造パーツ定義（敵撃破で拾得し味方機体へ最大3個まで装着可能）
+  const PARTS = {
+    memory_expander: {
+      id: 'memory_expander',
+      name: '拡張メモリ・ラック',
+      shortName: '枠+1/大技+5%',
+      effects: { slotBonus: 1, ultimateChanceBonus: 0.05 },
+      description: '自我スロット分母+1（最大6）、偶発★大技率+5%。'
+    },
+    titanium_chassis: {
+      id: 'titanium_chassis',
+      name: '増設装甲フレーム',
+      shortName: '最大HP+30',
+      effects: { maxHpBonus: 30 },
+      description: '最大HP+30＆現在HP+30。'
+    },
+    dual_core_cpu: {
+      id: 'dual_core_cpu',
+      name: 'デュアルコア演算器',
+      shortName: '2回ドロー',
+      effects: { drawCountBonus: 1 },
+      description: '1ターンに2回ドローし、好きな方の技を選択して実行できる（最大3択）。'
+    },
+    overclock_capacitor: {
+      id: 'overclock_capacitor',
+      name: '過負荷コンデンサ',
+      shortName: '威力+20%/OC軽減',
+      effects: { powerBonus: 0.2, emergencyCostDiscount: 0.05 },
+      description: '全技の威力・効果+20%、非常解除のHP消費を5%軽減。'
+    },
+    hijack_antenna: {
+      id: 'hijack_antenna',
+      name: '乗っ取り同調アンテナ',
+      shortName: '加入+8%/ハック+6',
+      effects: { recruitChanceBonus: 0.08, hackBugBonus: 6 },
+      description: '部隊全体の敵乗っ取り加入率+8%、装着機のハック時バグ度+6%。'
+    },
+    auto_barrier_unit: {
+      id: 'auto_barrier_unit',
+      name: '自動バリア生成器',
+      shortName: '毎T盾+8',
+      effects: { turnStartShield: 8 },
+      description: '装着時および毎ターン開始時にシールド+8を自動展開。'
+    }
   };
 
   // 初期ドラフトで序盤から出るとバランスが崩壊する後半・ボス級自我は除外する
@@ -944,6 +994,7 @@
       hp: 52,
       baseBugRate: 24,
       salvageEgoId: 'ego_berserker',
+      dropPartId: 'memory_expander',
       iconPath: 'visual/enemies/rust_drone.png',
       skills: [
         { id: 'rd_1', name: '錆びた回転刃', power: 14, recoilPower: 10, shield: 0, unstable: false },
@@ -957,6 +1008,7 @@
       hp: 46,
       baseBugRate: 30,
       salvageEgoId: 'ego_scrambler',
+      dropPartId: 'dual_core_cpu',
       iconPath: 'visual/enemies/jammer_bit.png',
       skills: [
         { id: 'jb_1', name: 'スパーク照射', power: 12, recoilPower: 9, shield: 0, unstable: false },
@@ -970,6 +1022,7 @@
       hp: 64,
       baseBugRate: 20,
       salvageEgoId: 'ego_fortress',
+      dropPartId: 'titanium_chassis',
       iconPath: 'visual/enemies/scrap_turret.png',
       skills: [
         { id: 'st_1', name: '重機関砲掃射', power: 15, recoilPower: 11, shield: 0, unstable: false },
@@ -983,6 +1036,7 @@
       hp: 68,
       baseBugRate: 26,
       salvageEgoId: 'ego_sniper',
+      dropPartId: 'overclock_capacitor',
       iconPath: 'visual/enemies/glitch_sniper.png',
       skills: [
         { id: 'gs_1', name: '精密ライフル', power: 20, recoilPower: 13, shield: 0, unstable: false },
@@ -996,6 +1050,7 @@
       hp: 72,
       baseBugRate: 34,
       salvageEgoId: 'ego_bomber',
+      dropPartId: 'memory_expander',
       iconPath: 'visual/enemies/logic_bomber.png',
       skills: [
         { id: 'lb_1', name: '不安定ミサイル', power: 19, recoilPower: 15, shield: 0, unstable: true },
@@ -1009,6 +1064,7 @@
       hp: 82,
       baseBugRate: 22,
       salvageEgoId: 'ego_leech',
+      dropPartId: 'auto_barrier_unit',
       iconPath: 'visual/enemies/mend_spider.png',
       skills: [
         { id: 'ms_1', name: '溶断アーム', power: 17, recoilPower: 11, shield: 0, unstable: false },
@@ -1022,6 +1078,7 @@
       hp: 94,
       baseBugRate: 26,
       salvageEgoId: 'ego_corruptor',
+      dropPartId: 'hijack_antenna',
       iconPath: 'visual/enemies/virus_hound.png',
       skills: [
         { id: 'vh_1', name: '牙撃コマンド', power: 22, recoilPower: 14, shield: 0, unstable: false },
@@ -1035,6 +1092,7 @@
       hp: 88,
       baseBugRate: 35,
       salvageEgoId: 'ego_spark',
+      dropPartId: 'overclock_capacitor',
       iconPath: 'visual/enemies/overload_core.png',
       skills: [
         { id: 'oc_1', name: 'アーク放電', power: 21, recoilPower: 16, shield: 0, unstable: false },
@@ -1048,6 +1106,7 @@
       hp: 112,
       baseBugRate: 18,
       salvageEgoId: 'ego_executioner',
+      dropPartId: 'titanium_chassis',
       iconPath: 'visual/enemies/hunter_mech.png',
       skills: [
         { id: 'hm_1', name: '処刑ブレード', power: 25, recoilPower: 15, shield: 0, unstable: false },
@@ -1061,6 +1120,7 @@
       hp: 98,
       baseBugRate: 28,
       salvageEgoId: 'ego_mirror',
+      dropPartId: 'dual_core_cpu',
       iconPath: 'visual/enemies/mirage_phantom.png',
       skills: [
         { id: 'mp_1', name: '位相ブレード', power: 23, recoilPower: 15, shield: 0, unstable: false },
@@ -1074,6 +1134,7 @@
       hp: 116,
       baseBugRate: 16,
       salvageEgoId: 'ego_sentinel',
+      dropPartId: 'auto_barrier_unit',
       iconPath: 'visual/enemies/aegis_sentinel.png',
       skills: [
         { id: 'as_1', name: '防衛シールド展開撃', power: 20, recoilPower: 13, shield: 18, unstable: false },
@@ -1087,6 +1148,8 @@
       hp: 195,
       baseBugRate: 22,
       salvageEgoId: 'ego_ark_zero',
+      dropPartId: 'memory_expander',
+      isBoss: true,
       iconPath: 'visual/enemies/ark_zero.png',
       skills: [
         { id: 'az_1', name: 'システム・パージ砲', power: 30, recoilPower: 20, shield: 0, unstable: false },
@@ -1146,6 +1209,20 @@
     };
   }
 
+  function clonePart(partId) {
+    const src = PARTS[partId];
+    if (!src) {
+      throw new Error('Unknown part id: ' + partId);
+    }
+    return {
+      id: src.id,
+      name: src.name,
+      shortName: src.shortName,
+      effects: Object.assign({}, src.effects),
+      description: src.description
+    };
+  }
+
   /**
    * セクター番号に応じた敵A・B・Cのインスタンス配列を生成する
    * Wave 5 以降はエンドレス検証用にHP・攻撃力を段階スケーリングする
@@ -1193,6 +1270,8 @@
         vulnerableTurns: 0,
         logicBomb: false,
         salvageEgoId: tpl.salvageEgoId,
+        dropPartId: tpl.dropPartId,
+        isBoss: Boolean(tpl.isBoss),
         skills: tpl.skills.map(function (s) {
           return {
             id: s.id,
@@ -1218,12 +1297,14 @@
     DRAFT_EXCLUDED_EGO_IDS: DRAFT_EXCLUDED_EGO_IDS,
     EMPTY_SLOT_SKILL: EMPTY_SLOT_SKILL,
     ITEMS: ITEMS,
+    PARTS: PARTS,
     EGOS: EGOS,
     INITIAL_ALLIES: INITIAL_ALLIES,
     ENEMY_TEMPLATES: ENEMY_TEMPLATES,
     WAVES: WAVES,
     ENEMY_SLOTS: ENEMY_SLOTS,
     cloneEgo: cloneEgo,
+    clonePart: clonePart,
     createWaveEnemies: createWaveEnemies
   };
 }));

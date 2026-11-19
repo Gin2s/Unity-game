@@ -185,6 +185,8 @@
         flipIcon: Boolean(tpl.flipIcon),
         lost: false,
         recruited: false,
+        egoSlots: CONFIG.BASE_EGO_SLOTS,
+        parts: [],
         egos: (tpl.egoIds || []).map(function (egoId) {
           return ArkData.cloneEgo(egoId);
         }),
@@ -209,6 +211,8 @@
       items: items,
       draftPool: generateDraftPool(randomFn),
       recruitSeq: 0,
+      partSeq: 0,
+      partInventory: [],
       salvagePool: [],
       lostRecords: [],
       logs: [],
@@ -276,13 +280,151 @@
     const egoNames = starterAlly.egos.map(function (e) { return e.name; }).join(' / ');
     appendLog(state, 'system', starterAlly.code + ' に初期自我 (' + egoNames + ') をインストール完了！');
     appendLog(state, 'system', '=== ' + state.waveTitle + ' に進入 ===');
+    applyTurnStartPartEffects(state);
     drawTurnSkills(state, getRng(rng));
 
     return { ok: true, phase: state.phase, egos: starterAlly.egos };
   }
 
   /**
-   * 生存中の全味方機体について、全5スロット（空き枠は弱い基礎打撃）からランダムドローする
+   * 味方機体に装着されている改造パーツの補正値を合算する
+   */
+  function getAllyPartBonuses(ally) {
+    const res = {
+      slotBonus: 0,
+      maxHpBonus: 0,
+      drawCountBonus: 0,
+      ultimateChanceBonus: 0,
+      powerBonus: 0,
+      emergencyCostDiscount: 0,
+      recruitChanceBonus: 0,
+      hackBugBonus: 0,
+      turnStartShield: 0
+    };
+    if (!ally || !Array.isArray(ally.parts)) {
+      return res;
+    }
+    ally.parts.forEach(function (part) {
+      const ef = part && part.effects ? part.effects : {};
+      res.slotBonus += ef.slotBonus || 0;
+      res.maxHpBonus += ef.maxHpBonus || 0;
+      res.drawCountBonus += ef.drawCountBonus || 0;
+      res.ultimateChanceBonus += ef.ultimateChanceBonus || 0;
+      res.powerBonus += ef.powerBonus || 0;
+      res.emergencyCostDiscount += ef.emergencyCostDiscount || 0;
+      res.recruitChanceBonus += ef.recruitChanceBonus || 0;
+      res.hackBugBonus += ef.hackBugBonus || 0;
+      res.turnStartShield += ef.turnStartShield || 0;
+    });
+    return res;
+  }
+
+  /**
+   * 生存味方全体が持つ乗っ取り加入率パーツ補正を合算する
+   */
+  function getSquadRecruitPartBonus(state) {
+    return getLivingAllies(state).reduce(function (sum, ally) {
+      return sum + getAllyPartBonuses(ally).recruitChanceBonus;
+    }, 0);
+  }
+
+  /**
+   * ターン開始時のパーツ効果（自動シールド展開）を適用する
+   */
+  function applyTurnStartPartEffects(state) {
+    getLivingAllies(state).forEach(function (ally) {
+      const bonuses = getAllyPartBonuses(ally);
+      if (bonuses.turnStartShield > 0) {
+        const before = ally.shield;
+        ally.shield = Math.min(CONFIG.MAX_SHIELD, ally.shield + bonuses.turnStartShield);
+        const gained = ally.shield - before;
+        if (gained > 0) {
+          appendLog(state, 'part', '[パーツ効果] ' + ally.code + ' に自動バリア展開：シールド+' + gained);
+        }
+      }
+    });
+  }
+
+  /**
+   * 味方機体の現在スロット分母（egoSlots）から1枠分のドロー候補を生成する
+   */
+  function rollSlotDrawOption(state, ally, usedSlotIndices, randomFn) {
+    const slotCount = Math.max(1, ally.egoSlots || CONFIG.BASE_EGO_SLOTS);
+    const availableSlots = [];
+    for (let i = 0; i < slotCount; i += 1) {
+      if (!usedSlotIndices || !usedSlotIndices.has(i)) {
+        availableSlots.push(i);
+      }
+    }
+    const pool = availableSlots.length > 0
+      ? availableSlots
+      : Array.from({ length: slotCount }, function (_, idx) { return idx; });
+
+    const slotIndex = pool[Math.floor(randomFn() * pool.length)];
+    if (usedSlotIndices) {
+      usedSlotIndices.add(slotIndex);
+    }
+
+    if (slotIndex >= ally.egos.length) {
+      return {
+        slotIndex: slotIndex,
+        egoIndex: -1,
+        egoId: 'empty_slot',
+        egoName: '未搭載スロット',
+        skill: Object.assign({}, ArkData.EMPTY_SLOT_SKILL),
+        isUltimate: false,
+        isEmptySlot: true
+      };
+    }
+
+    const ego = ally.egos[slotIndex];
+    const bonuses = getAllyPartBonuses(ally);
+    const ultChance = CONFIG.NATURAL_ULTIMATE_CHANCE + bonuses.ultimateChanceBonus;
+    const isUltimate = randomFn() < ultChance;
+    const skill = isUltimate ? ego.ultimateSkill : ego.normalSkill;
+
+    return {
+      slotIndex: slotIndex,
+      egoIndex: slotIndex,
+      egoId: ego.id,
+      egoName: ego.name,
+      skill: Object.assign({}, skill),
+      isUltimate: isUltimate,
+      isEmptySlot: false
+    };
+  }
+
+  /**
+   * 選択されたドロー候補で ally.turnAction の実行内容とターゲットを同期する
+   */
+  function applyDrawnOptionToAction(state, ally, optionIndex) {
+    const action = ally.turnAction;
+    if (!action || !Array.isArray(action.drawnOptions)) {
+      return;
+    }
+    const chosen = action.drawnOptions[optionIndex];
+    if (!chosen) {
+      return;
+    }
+    const prevTargetId = action.targetId;
+    const nextSkill = Object.assign({}, chosen.skill);
+    const nextTargetId = isTargetValidForSkill(state, nextSkill, prevTargetId)
+      ? prevTargetId
+      : resolveDefaultTarget(state, ally, nextSkill);
+
+    action.selectedOptionIndex = optionIndex;
+    action.egoIndex = chosen.egoIndex;
+    action.egoId = chosen.egoId;
+    action.egoName = chosen.egoName;
+    action.skill = nextSkill;
+    action.isUltimate = chosen.isUltimate;
+    action.isEmptySlot = chosen.isEmptySlot;
+    action.targetId = nextTargetId;
+  }
+
+  /**
+   * 生存中の全味方機体について、分母（egoSlots、初期3）からランダムドローする
+   * 2回ドローパーツ装着時は複数候補を引いてデフォルト選択する
    */
   function drawTurnSkills(state, rng) {
     const randomFn = getRng(rng);
@@ -293,47 +435,36 @@
         return;
       }
 
-      // 常に最大スロット数（5枠＝各20%）から引くことで、空き枠のまま強い自我を絞り込む戦法を防ぐ
-      const slotIndex = Math.floor(randomFn() * CONFIG.MAX_EGOS_PER_ALLY);
+      const bonuses = getAllyPartBonuses(ally);
+      const drawCount = Math.min(3, 1 + bonuses.drawCountBonus);
+      const usedSlotIndices = new Set();
+      const drawnOptions = [];
 
-      if (slotIndex >= ally.egos.length) {
-        const emptySkill = Object.assign({}, ArkData.EMPTY_SLOT_SKILL);
-        const targetId = resolveDefaultTarget(state, ally, emptySkill);
-
-        ally.turnAction = {
-          egoIndex: -1,
-          egoId: 'empty_slot',
-          egoName: '未搭載スロット',
-          skill: emptySkill,
-          isUltimate: false,
-          isEmptySlot: true,
-          overclocked: false,
-          emergencyOverclocked: false,
-          ampCount: 0,
-          powerMultiplier: 1,
-          targetId: targetId
-        };
-
-        appendLog(
-          state,
-          'draw',
-          ally.code + ' ' + ally.name + ' が [空き枠] から「' + emptySkill.name + '」をドロー 【未搭載スロット】'
-        );
-        return;
+      for (let d = 0; d < drawCount; d += 1) {
+        drawnOptions.push(rollSlotDrawOption(state, ally, usedSlotIndices, randomFn));
       }
 
-      const ego = ally.egos[slotIndex];
-      const isUltimate = randomFn() < CONFIG.NATURAL_ULTIMATE_CHANCE;
-      const skill = isUltimate ? ego.ultimateSkill : ego.normalSkill;
+      // 複数枚引いた場合は空き枠以外の技があればそちらを初期選択にする
+      let defaultOptIdx = drawnOptions.findIndex(function (opt) {
+        return !opt.isEmptySlot;
+      });
+      if (defaultOptIdx === -1) {
+        defaultOptIdx = 0;
+      }
+
+      const chosen = drawnOptions[defaultOptIdx];
+      const skill = Object.assign({}, chosen.skill);
       const targetId = resolveDefaultTarget(state, ally, skill);
 
       ally.turnAction = {
-        egoIndex: slotIndex,
-        egoId: ego.id,
-        egoName: ego.name,
-        skill: Object.assign({}, skill),
-        isUltimate: isUltimate,
-        isEmptySlot: false,
+        egoIndex: chosen.egoIndex,
+        egoId: chosen.egoId,
+        egoName: chosen.egoName,
+        skill: skill,
+        isUltimate: chosen.isUltimate,
+        isEmptySlot: chosen.isEmptySlot,
+        drawnOptions: drawnOptions,
+        selectedOptionIndex: defaultOptIdx,
         overclocked: false,
         emergencyOverclocked: false,
         ampCount: 0,
@@ -341,13 +472,62 @@
         targetId: targetId
       };
 
-      const suffix = isUltimate ? '【偶発★大技！】' : (skill.isNoise ? '【手札事故】' : '');
-      appendLog(
-        state,
-        'draw',
-        ally.code + ' ' + ally.name + ' が [' + ego.name + '] から「' + skill.name + '」をドロー ' + suffix
-      );
+      if (drawnOptions.length > 1) {
+        const optSummary = drawnOptions
+          .map(function (opt) {
+            return opt.skill.name;
+          })
+          .join(' / ');
+        appendLog(
+          state,
+          'draw',
+          ally.code + ' ' + ally.name + ' が ' + drawnOptions.length + '回ドロー [' + optSummary + '] → 「' + skill.name + '」待機'
+        );
+      } else if (chosen.isEmptySlot) {
+        appendLog(
+          state,
+          'draw',
+          ally.code + ' ' + ally.name + ' が [空き枠] から「' + skill.name + '」をドロー 【未搭載スロット】'
+        );
+      } else {
+        const suffix = chosen.isUltimate ? '【偶発★大技！】' : (skill.isNoise ? '【手札事故】' : '');
+        appendLog(
+          state,
+          'draw',
+          ally.code + ' ' + ally.name + ' が [' + chosen.egoName + '] から「' + skill.name + '」をドロー ' + suffix
+        );
+      }
     });
+  }
+
+  /**
+   * 複数ドロー時にこのターン使う技候補を切り替える
+   */
+  function selectAllyDrawnOption(state, allyId, optionIndex) {
+    if (state.phase !== 'PLAYER') {
+      return { ok: false, error: '技候補の切替はプレイヤー・フェーズ中のみ可能です。' };
+    }
+    const ally = state.allies.find(function (a) {
+      return a.id === allyId;
+    });
+    if (!ally || ally.lost || ally.hp <= 0 || !ally.turnAction) {
+      return { ok: false, error: '行動可能な味方機体が見つかりません。' };
+    }
+    if (ally.turnAction.overclocked) {
+      return { ok: false, error: 'リミッター解除後はドロー候補を切り替えられません。' };
+    }
+    const opts = ally.turnAction.drawnOptions || [];
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= opts.length) {
+      return { ok: false, error: '指定されたドロー候補が無効です。' };
+    }
+
+    applyDrawnOptionToAction(state, ally, optionIndex);
+    return {
+      ok: true,
+      allyId: allyId,
+      selectedOptionIndex: optionIndex,
+      skillName: ally.turnAction.skill.name
+    };
   }
 
   /**
@@ -503,12 +683,26 @@
 
       const nextIndex = candidateIndices[Math.floor(randomFn() * candidateIndices.length)];
       const nextEgo = ally.egos[nextIndex];
-      const isUltimate = randomFn() < CONFIG.NATURAL_ULTIMATE_CHANCE;
+      const bonuses = getAllyPartBonuses(ally);
+      const isUltimate = randomFn() < (CONFIG.NATURAL_ULTIMATE_CHANCE + bonuses.ultimateChanceBonus);
       const nextSkill = Object.assign({}, isUltimate ? nextEgo.ultimateSkill : nextEgo.normalSkill);
       const prevTargetId = ally.turnAction.targetId;
       const nextTargetId = isTargetValidForSkill(state, nextSkill, prevTargetId)
         ? prevTargetId
         : resolveDefaultTarget(state, ally, nextSkill);
+
+      if (Array.isArray(ally.turnAction.drawnOptions)) {
+        const optIdx = ally.turnAction.selectedOptionIndex || 0;
+        ally.turnAction.drawnOptions[optIdx] = {
+          slotIndex: nextIndex,
+          egoIndex: nextIndex,
+          egoId: nextEgo.id,
+          egoName: nextEgo.name,
+          skill: Object.assign({}, nextSkill),
+          isUltimate: isUltimate,
+          isEmptySlot: false
+        };
+      }
 
       ally.turnAction.egoIndex = nextIndex;
       ally.turnAction.egoId = nextEgo.id;
@@ -555,13 +749,15 @@
   }
 
   /**
-   * 非常オーバークロックに必要なHPコストを返す（最大HPの25%切り上げ）
+   * 非常オーバークロックに必要なHPコストを返す（最大HPの25%・パーツ軽減対応）
    */
   function getEmergencyOverclockCost(ally) {
     if (!ally) {
       return 0;
     }
-    return Math.ceil(ally.maxHp * CONFIG.EMERGENCY_OC_HP_COST_RATIO);
+    const bonuses = getAllyPartBonuses(ally);
+    const ratio = Math.max(0.1, CONFIG.EMERGENCY_OC_HP_COST_RATIO - bonuses.emergencyCostDiscount);
+    return Math.ceil(ally.maxHp * ratio);
   }
 
   /**
@@ -729,12 +925,16 @@
     const lostEgos = ally.egos.map(function (ego) {
       return { id: ego.id, name: ego.name };
     });
+    const lostParts = (ally.parts || []).map(function (part) {
+      return { id: part.id, name: part.name };
+    });
 
     ally.lost = true;
     ally.hp = 0;
     ally.shield = 0;
     ally.turnAction = null;
     ally.egos = [];
+    ally.parts = [];
 
     const record = {
       wave: state.wave,
@@ -743,6 +943,7 @@
       allyCode: ally.code,
       allyName: ally.name,
       lostEgos: lostEgos,
+      lostParts: lostParts,
       killerName: killerName
     };
     state.lostRecords.push(record);
@@ -750,6 +951,9 @@
     const egoNames = lostEgos.length > 0
       ? lostEgos.map(function (e) { return e.name; }).join(' / ')
       : 'なし';
+    const partNames = lostParts.length > 0
+      ? ' / 装着パーツ (' + lostParts.map(function (p) { return p.name; }).join(' / ') + ')'
+      : '';
     const msg =
       '【永久ロスト】' +
       ally.code +
@@ -757,14 +961,16 @@
       ally.name +
       ' が撃破され、搭載自我 (' +
       egoNames +
-      ') ごと完全に喪失しました！';
+      ')' +
+      partNames +
+      ' ごと完全に喪失しました！';
     appendLog(state, 'lost', msg);
     return record;
   }
 
   /**
    * ハッキング連動・乗っ取り同期（Sync Hijack）：
-   * 敵のバグ度上昇と論理爆弾の有無から味方加入率を算出する
+   * 敵のバグ度上昇と論理爆弾、部隊のアンテナパーツから味方加入率を算出する
    */
   function getEnemyRecruitChance(enemy, options) {
     if (!enemy) {
@@ -772,15 +978,19 @@
     }
     const opts = options || {};
     const hasLogicBomb = Boolean(enemy.logicBomb || opts.hadLogicBomb);
+    const partBonus = opts.state
+      ? getSquadRecruitPartBonus(opts.state)
+      : (opts.partBonus || 0);
     const raw =
       CONFIG.ENEMY_RECRUIT_BASE_CHANCE +
       (enemy.bugRate || 0) * CONFIG.ENEMY_RECRUIT_BUG_FACTOR +
-      (hasLogicBomb ? CONFIG.ENEMY_RECRUIT_LOGIC_BOMB_BONUS : 0);
+      (hasLogicBomb ? CONFIG.ENEMY_RECRUIT_LOGIC_BOMB_BONUS : 0) +
+      partBonus;
     return Math.min(CONFIG.ENEMY_RECRUIT_MAX_CHANCE, Number(raw.toFixed(4)));
   }
 
   /**
-   * 敵撃破時の乗っ取り加入抽選（バグ度と論理爆弾に応じて確率上昇）
+   * 敵撃破時の乗っ取り加入抽選（バグ度と論理爆弾・パーツに応じて確率上昇）
    * 上限（MAX_ALLIES）未満のときのみ抽選し、加入した味方は次ターンから行動可能
    */
   function tryRecruitDefeatedEnemy(state, enemy, randomFn, options) {
@@ -790,7 +1000,8 @@
     if (getLivingAllies(state).length >= CONFIG.MAX_ALLIES) {
       return null;
     }
-    const chance = getEnemyRecruitChance(enemy, options);
+    const recruitOpts = Object.assign({ state: state }, options || {});
+    const chance = getEnemyRecruitChance(enemy, recruitOpts);
     if (randomFn() >= chance) {
       return null;
     }
@@ -810,6 +1021,8 @@
       flipIcon: true,
       lost: false,
       recruited: true,
+      egoSlots: CONFIG.BASE_EGO_SLOTS,
+      parts: [],
       egos: [ArkData.cloneEgo(enemy.salvageEgoId)],
       turnAction: null
     };
@@ -840,6 +1053,46 @@
       allyCode: newAlly.code,
       allyName: newAlly.name,
       chance: chance,
+      text: text
+    };
+  }
+
+  /**
+   * 敵撃破時の改造パーツドロップ抽選（通常40%、ボス100%）
+   */
+  function tryDropEnemyPart(state, enemy, randomFn) {
+    if (!enemy || !enemy.defeated || !enemy.dropPartId) {
+      return null;
+    }
+    const dropChance = enemy.isBoss ? CONFIG.BOSS_PART_DROP_CHANCE : CONFIG.PART_DROP_CHANCE;
+    if (randomFn() >= dropChance) {
+      return null;
+    }
+
+    state.partSeq += 1;
+    const part = ArkData.clonePart(enemy.dropPartId);
+    part.instanceId = 'part_' + state.partSeq;
+    part.fromEnemyName = enemy.name;
+    state.partInventory.push(part);
+
+    const text =
+      '【パーツ拾得！】[' +
+      enemy.slot +
+      ']' +
+      enemy.name +
+      ' から改造パーツ「' +
+      part.name +
+      '」(' +
+      part.shortName +
+      ') を回収！';
+    appendLog(state, 'part', text);
+
+    return {
+      instanceId: part.instanceId,
+      partId: part.id,
+      partName: part.name,
+      shortName: part.shortName,
+      fromEnemyName: enemy.name,
       text: text
     };
   }
@@ -924,7 +1177,8 @@
       }
 
       const skill = action.skill;
-      const mult = action.powerMultiplier || 1;
+      const bonuses = getAllyPartBonuses(ally);
+      const mult = (action.powerMultiplier || 1) * (1 + bonuses.powerBonus);
       const isEnemySkill = skill.targetType === 'single_enemy' || skill.targetType === 'all_enemies';
 
       if (isEnemySkill) {
@@ -962,7 +1216,7 @@
             }
           }
           if (skill.bugDelta > 0 && !enemy.defeated) {
-            const bugAdd = Math.round(skill.bugDelta * mult);
+            const bugAdd = Math.round((skill.bugDelta + bonuses.hackBugBonus) * mult);
             const beforeBug = enemy.bugRate;
             enemy.bugRate = Math.min(CONFIG.MAX_BUG_RATE, enemy.bugRate + bugAdd);
             notes.push('バグ度 ' + beforeBug + '%→' + enemy.bugRate + '%');
@@ -1006,9 +1260,9 @@
           text: text
         });
 
-        // 撃破した敵ごとに低確率で味方化抽選（加入した味方は次ターンから行動）
+        // 撃破した敵ごとに乗っ取り加入抽選と改造パーツ拾得抽選を行う
         newlyDefeated.forEach(function (defeatedEnemy) {
-          const recruited = tryRecruitDefeatedEnemy(state, defeatedEnemy, randomFn);
+          const recruited = tryRecruitDefeatedEnemy(state, defeatedEnemy, randomFn, { state: state });
           if (recruited) {
             events.push({
               type: 'enemy_recruited',
@@ -1017,6 +1271,16 @@
               allyCode: recruited.allyCode,
               allyName: recruited.allyName,
               text: recruited.text
+            });
+          }
+          const dropped = tryDropEnemyPart(state, defeatedEnemy, randomFn);
+          if (dropped) {
+            events.push({
+              type: 'part_dropped',
+              enemyId: defeatedEnemy.id,
+              instanceId: dropped.instanceId,
+              partName: dropped.partName,
+              text: dropped.text
             });
           }
         });
@@ -1188,8 +1452,8 @@
           });
 
           if (voidDefeatedNow) {
-            // 論理爆弾消費直後でも乗っ取り率+15%ボーナスを引き継ぐ
-            const recruited = tryRecruitDefeatedEnemy(state, enemy, randomFn, { hadLogicBomb: hadLogicBomb });
+            // 論理爆弾消費直後でも乗っ取り率+10%ボーナスを引き継ぐ
+            const recruited = tryRecruitDefeatedEnemy(state, enemy, randomFn, { state: state, hadLogicBomb: hadLogicBomb });
             if (recruited) {
               events.push({
                 type: 'enemy_recruited',
@@ -1198,6 +1462,16 @@
                 allyCode: recruited.allyCode,
                 allyName: recruited.allyName,
                 text: recruited.text
+              });
+            }
+            const dropped = tryDropEnemyPart(state, enemy, randomFn);
+            if (dropped) {
+              events.push({
+                type: 'part_dropped',
+                enemyId: enemy.id,
+                instanceId: dropped.instanceId,
+                partName: dropped.partName,
+                text: dropped.text
               });
             }
           }
@@ -1251,7 +1525,9 @@
           });
 
           if (misfireRes.defeatedNow) {
-            const misfireOpts = misfireTarget.id === enemy.id ? { hadLogicBomb: hadLogicBomb } : undefined;
+            const misfireOpts = misfireTarget.id === enemy.id
+              ? { state: state, hadLogicBomb: hadLogicBomb }
+              : { state: state };
             const recMisfire = tryRecruitDefeatedEnemy(state, misfireTarget, randomFn, misfireOpts);
             if (recMisfire) {
               events.push({
@@ -1263,9 +1539,19 @@
                 text: recMisfire.text
               });
             }
+            const droppedMisfire = tryDropEnemyPart(state, misfireTarget, randomFn);
+            if (droppedMisfire) {
+              events.push({
+                type: 'part_dropped',
+                enemyId: misfireTarget.id,
+                instanceId: droppedMisfire.instanceId,
+                partName: droppedMisfire.partName,
+                text: droppedMisfire.text
+              });
+            }
           }
           if (selfBombDefeatedNow && misfireTarget.id !== enemy.id) {
-            const recSelf = tryRecruitDefeatedEnemy(state, enemy, randomFn, { hadLogicBomb: hadLogicBomb });
+            const recSelf = tryRecruitDefeatedEnemy(state, enemy, randomFn, { state: state, hadLogicBomb: hadLogicBomb });
             if (recSelf) {
               events.push({
                 type: 'enemy_recruited',
@@ -1274,6 +1560,16 @@
                 allyCode: recSelf.allyCode,
                 allyName: recSelf.allyName,
                 text: recSelf.text
+              });
+            }
+            const droppedSelf = tryDropEnemyPart(state, enemy, randomFn);
+            if (droppedSelf) {
+              events.push({
+                type: 'part_dropped',
+                enemyId: enemy.id,
+                instanceId: droppedSelf.instanceId,
+                partName: droppedSelf.partName,
+                text: droppedSelf.text
               });
             }
           }
@@ -1343,11 +1639,12 @@
       }
     }
 
-    // 両軍生存時はターン終了処理を行い次ターンのスキルをドローする
+    // 両軍生存時はターン終了処理を行い次ターンのパーツ効果とスキルドローを実行する
     applyEndOfTurnDecay(state);
     state.turn += 1;
     state.phase = 'PLAYER';
     appendLog(state, 'system', '--- ターン ' + state.turn + ' 開始 ---');
+    applyTurnStartPartEffects(state);
     drawTurnSkills(state, randomFn);
 
     events.push({
@@ -1383,9 +1680,10 @@
     }
 
     const salvageItem = state.salvagePool[poolIndex];
+    const maxSlots = ally.egoSlots || CONFIG.BASE_EGO_SLOTS;
     let replacedEgoName = null;
 
-    if (ally.egos.length >= CONFIG.MAX_EGOS_PER_ALLY) {
+    if (ally.egos.length >= maxSlots) {
       if (
         typeof replaceEgoIndex !== 'number' ||
         replaceEgoIndex < 0 ||
@@ -1394,7 +1692,7 @@
         return {
           ok: false,
           needReplace: true,
-          error: ally.code + ' の自我スロットが満杯 (' + CONFIG.MAX_EGOS_PER_ALLY + ') です。入れ替える自我を選んでください。'
+          error: ally.code + ' の自我スロットが満杯 (' + maxSlots + ') です。入れ替える自我を選んでください。'
         };
       }
       replacedEgoName = ally.egos[replaceEgoIndex].name;
@@ -1461,6 +1759,104 @@
   }
 
   /**
+   * 拾得した改造パーツを生存中の味方機体へ装着し、効果を即時反映する
+   */
+  function equipPart(state, instanceId, allyId, rng) {
+    if (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE') {
+      return { ok: false, error: 'パーツの装着はプレイヤー・フェーズまたはサルベージ中のみ可能です。' };
+    }
+
+    const invIdx = state.partInventory.findIndex(function (p) {
+      return p.instanceId === instanceId;
+    });
+    if (invIdx === -1) {
+      return { ok: false, error: '対象の改造パーツが見つかりません。' };
+    }
+
+    const ally = state.allies.find(function (a) {
+      return a.id === allyId;
+    });
+    if (!ally || ally.lost || ally.hp <= 0) {
+      return { ok: false, error: '永久ロストした機体にはパーツを装着できません。' };
+    }
+    if (!Array.isArray(ally.parts)) {
+      ally.parts = [];
+    }
+    if (ally.parts.length >= CONFIG.MAX_PARTS_PER_ALLY) {
+      return {
+        ok: false,
+        error: ally.code + ' の改造パーツ枠は上限 (' + CONFIG.MAX_PARTS_PER_ALLY + ') に達しています。'
+      };
+    }
+
+    const part = state.partInventory[invIdx];
+    const ef = part.effects || {};
+    const currentSlots = ally.egoSlots || CONFIG.BASE_EGO_SLOTS;
+    if ((ef.slotBonus || 0) > 0 && currentSlots >= CONFIG.MAX_EGO_SLOTS) {
+      return {
+        ok: false,
+        error: ally.code + ' の自我スロットはすでに最大 (' + CONFIG.MAX_EGO_SLOTS + ') です。'
+      };
+    }
+
+    state.partInventory.splice(invIdx, 1);
+    ally.parts.push(part);
+
+    const effectNotes = [];
+    if (ef.slotBonus > 0) {
+      ally.egoSlots = Math.min(CONFIG.MAX_EGO_SLOTS, currentSlots + ef.slotBonus);
+      effectNotes.push('自我枠 ' + ally.egoSlots);
+    }
+    if (ef.maxHpBonus > 0) {
+      ally.maxHp += ef.maxHpBonus;
+      ally.hp += ef.maxHpBonus;
+      effectNotes.push('最大HP+' + ef.maxHpBonus);
+    }
+    if (ef.turnStartShield > 0 && state.phase === 'PLAYER') {
+      const beforeS = ally.shield;
+      ally.shield = Math.min(CONFIG.MAX_SHIELD, ally.shield + ef.turnStartShield);
+      effectNotes.push('シールド+' + (ally.shield - beforeS));
+    }
+    if (ef.drawCountBonus > 0 && state.phase === 'PLAYER' && ally.turnAction && !ally.turnAction.overclocked) {
+      const existingOpts = Array.isArray(ally.turnAction.drawnOptions) ? ally.turnAction.drawnOptions : [];
+      if (existingOpts.length < 3) {
+        const usedSlots = new Set(existingOpts.map(function (o) { return o.slotIndex; }));
+        const extraOpt = rollSlotDrawOption(state, ally, usedSlots, getRng(rng));
+        existingOpts.push(extraOpt);
+        ally.turnAction.drawnOptions = existingOpts;
+        if (ally.turnAction.isEmptySlot && !extraOpt.isEmptySlot) {
+          applyDrawnOptionToAction(state, ally, existingOpts.length - 1);
+        }
+        effectNotes.push('追加ドロー「' + extraOpt.skill.name + '」');
+      }
+    }
+
+    const detail = effectNotes.length > 0 ? ' (' + effectNotes.join(', ') + ')' : '';
+    const msg = ally.code + ' にパーツ「' + part.name + '」を装着しました' + detail + '。';
+    appendLog(state, 'part', msg);
+    return { ok: true, message: msg, allyId: allyId, partId: part.id };
+  }
+
+  /**
+   * 不要な改造パーツを破棄する
+   */
+  function discardPart(state, instanceId) {
+    if (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE') {
+      return { ok: false, error: 'パーツの破棄はプレイヤー・フェーズまたはサルベージ中のみ可能です。' };
+    }
+    const invIdx = state.partInventory.findIndex(function (p) {
+      return p.instanceId === instanceId;
+    });
+    if (invIdx === -1) {
+      return { ok: false, error: '対象の改造パーツが見つかりません。' };
+    }
+    const removed = state.partInventory.splice(invIdx, 1)[0];
+    const msg = '改造パーツ「' + removed.name + '」を破棄しました。';
+    appendLog(state, 'part', msg);
+    return { ok: true, message: msg };
+  }
+
+  /**
    * セクター4制覇後にゲームクリア画面へ移行する
    */
   function completeVictory(state) {
@@ -1496,6 +1892,7 @@
     state.phase = 'PLAYER';
 
     appendLog(state, 'system', '=== ' + state.waveTitle + ' に進入 ===');
+    applyTurnStartPartEffects(state);
     drawTurnSkills(state, randomFn);
     return { ok: true, wave: state.wave, phase: state.phase };
   }
@@ -1505,6 +1902,7 @@
     rerollStarterDraft: rerollStarterDraft,
     confirmStarterDraft: confirmStarterDraft,
     drawTurnSkills: drawTurnSkills,
+    selectAllyDrawnOption: selectAllyDrawnOption,
     setAllyTarget: setAllyTarget,
     useItem: useItem,
     getEmergencyOverclockCost: getEmergencyOverclockCost,
@@ -1514,6 +1912,9 @@
     installSalvagedEgo: installSalvagedEgo,
     discardSalvagedEgo: discardSalvagedEgo,
     uninstallEgo: uninstallEgo,
+    equipPart: equipPart,
+    discardPart: discardPart,
+    getAllyPartBonuses: getAllyPartBonuses,
     completeVictory: completeVictory,
     proceedToNextWave: proceedToNextWave,
     getEnemyRecruitChance: getEnemyRecruitChance,

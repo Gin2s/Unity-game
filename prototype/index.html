@@ -49,10 +49,17 @@
       <div class="action-controls">
         <div id="item-buttons" class="item-buttons"></div>
         <div class="action-exec-group">
-          <button id="emergency-oc-btn" class="btn btn-emergency" type="button" title="アイテムを使わず最大HPの25%を代償に★大技(1.45倍)を強制装填">⚠ 非常解除</button>
+          <button id="parts-btn" class="btn btn-accent" type="button" title="拾得した改造パーツを味方機体へ装着します">⚙ 改造 (0)</button>
+          <button id="emergency-oc-btn" class="btn btn-emergency" type="button" title="アイテムを使わずHPを代償に★大技(1.45倍)を強制装填">⚠ 非常解除</button>
           <button id="execute-btn" class="btn btn-primary" type="button">▶ コマンド実行</button>
         </div>
       </div>
+    </section>
+
+    <!-- ライブ実況・直前ターン要約バー -->
+    <section id="combat-ticker" class="combat-ticker" aria-live="polite">
+      <span id="ticker-badge" class="ticker-badge">LIVE</span>
+      <span id="ticker-text" class="ticker-text">初期手札を選択して出撃してください。</span>
     </section>
 
     <!-- バトルフィールド：左に味方機体、右に敵A・B・C -->
@@ -139,9 +146,11 @@
           <div class="salvage-col">
             <h4>回収された敵バックアップ自我</h4>
             <div id="salvage-pool-list" class="salvage-pool-list"></div>
+            <h4>拾得した改造パーツ（任意で機体に装着）</h4>
+            <div id="salvage-parts-list" class="salvage-pool-list"></div>
           </div>
           <div class="salvage-col">
-            <h4>味方機体の搭載自我デッキ（確認・整理）</h4>
+            <h4>味方機体の搭載自我＆改造デッキ</h4>
             <div id="salvage-allies-decks" class="salvage-allies-decks"></div>
           </div>
         </div>
@@ -164,6 +173,29 @@
       </div>
     </div>
 
+    <!-- 機体改造パーツモーダル -->
+    <div id="parts-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="parts-modal-title">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div>
+            <h3 id="parts-modal-title">MECH MODIFICATION // 改造パーツ装着</h3>
+            <p class="modal-desc">敵から拾得したパーツを味方機体に装着して改造します（1機につき最大3個、ロスト時はパーツも消失）。</p>
+          </div>
+          <button id="parts-modal-close-btn" class="btn btn-ghost" type="button">閉じる</button>
+        </div>
+        <div class="salvage-layout">
+          <div class="salvage-col">
+            <h4>所持改造パーツ</h4>
+            <div id="parts-inventory-list" class="salvage-pool-list"></div>
+          </div>
+          <div class="salvage-col">
+            <h4>味方機体の改造状況</h4>
+            <div id="parts-allies-summary" class="salvage-allies-decks"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 仕様・操作説明モーダル -->
     <div id="rules-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
       <div class="modal-card">
@@ -174,11 +206,11 @@
         <div class="rules-body">
           <ul>
             <li><strong>0. 初期手札選択 &amp; 単機出撃:</strong> ゲーム開始時、初期機体 1 体（ARK-01）に載せる自我データを、ランダム提示された 6 候補から 3 つ自分で選びます。</li>
-            <li><strong>1. ドロー（5枠固定抽選）:</strong> ターン開始時、常に全5スロット（各20%）から抽選されます。自我が入っていない<strong>空き枠</strong>を引くと弱い「基礎打撃（8ダメ）」しか出ないため、敵を倒して5枠を埋めるほど安定します。</li>
-            <li><strong>2. アイテム &amp; 非常オーバークロック:</strong> 解除セルで★大技を確定装填(1.35倍)できます。セルが無い時も、<strong>非常解除（最大HPの25%消費・残HP1以上必要）</strong>で★大技(1.45倍)を強制発動可能です。</li>
-            <li><strong>3. ターゲット選択 &amp; 実行:</strong> 味方ごとに敵A・B・C（支援技は味方）を選択して「コマンド実行」。敵を全滅させると敵フェーズを飛ばして自我回収へ進みます。</li>
-            <li><strong>4. エネミー・フェーズ（バグ＆ランダム）:</strong> 敵は誰を狙うか・何の技を使うかが完全ランダムです。バグ度に応じて敵が「何もない空間」を殴って反動自滅・誤射することもあります。</li>
-            <li><strong>5. ハッキング連動・乗っ取り同期 &amp; 永久ロスト:</strong> 敵撃破で低確率加入（基本5%＋バグ度10%ごとに+2.5%＋論理爆弾で+10%、上限45%、最大3体まで）。逆に味方の HP が 0 になると<strong>機体と搭載自我すべてが永久ロスト</strong>します。</li>
+            <li><strong>1. ドロー（初期3枠固定抽選）:</strong> ターン開始時、初期3スロット（各33%）から抽選されます。自我が入っていない<strong>空き枠</strong>を引くと弱い「基礎打撃（8ダメ）」しか出ません。</li>
+            <li><strong>2. 改造パーツ &amp; 分母拡張:</strong> 敵を倒すと一定確率（ボスは100%）で改造パーツを拾得します。パーツで<strong>自我枠分母+1（最大6）</strong>、<strong>最大HP+30</strong>、<strong>1ターン2回ドロー</strong>などの強化が可能です。</li>
+            <li><strong>3. アイテム &amp; 非常オーバークロック:</strong> 解除セルで★大技(1.35倍)を装填、セルが無い時も<strong>非常解除（最大HPの25%消費・パーツで軽減可）</strong>で★大技(1.45倍)を強制発動できます。</li>
+            <li><strong>4. エネミー・フェーズ（バグ＆ランダム）:</strong> 敵は誰を狙うか・何の技を使うかが完全ランダムです。バグ度に応じて「何もない空間」を殴って反動自滅・誤射します（行動は上部LIVEバーとログで確認可能）。</li>
+            <li><strong>5. ハッキング連動・乗っ取り同期 &amp; 永久ロスト:</strong> 敵撃破で低確率加入（基本5%＋バグ度×0.25%＋論理爆弾10%＋パーツ補正、上限45%、最大3体）。味方 HP 0 で<strong>機体・搭載自我・装着パーツすべて永久ロスト</strong>します。</li>
           </ul>
         </div>
       </div>

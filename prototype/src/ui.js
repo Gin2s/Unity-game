@@ -51,7 +51,11 @@
       statusBanner: doc.getElementById('status-banner'),
       itemButtons: doc.getElementById('item-buttons'),
       emergencyOcBtn: doc.getElementById('emergency-oc-btn'),
+      partsBtn: doc.getElementById('parts-btn'),
       executeBtn: doc.getElementById('execute-btn'),
+      combatTicker: doc.getElementById('combat-ticker'),
+      tickerBadge: doc.getElementById('ticker-badge'),
+      tickerText: doc.getElementById('ticker-text'),
       logToggleBtn: doc.getElementById('log-toggle-btn'),
       logToggleIcon: doc.getElementById('log-toggle-icon'),
       logCountBadge: doc.getElementById('log-count-badge'),
@@ -71,9 +75,14 @@
       salvagePanel: doc.getElementById('salvage-panel'),
       salvageSubtitle: doc.getElementById('salvage-subtitle'),
       salvagePoolList: doc.getElementById('salvage-pool-list'),
+      salvagePartsList: doc.getElementById('salvage-parts-list'),
       salvageAlliesDecks: doc.getElementById('salvage-allies-decks'),
       salvageNextBtn: doc.getElementById('salvage-next-btn'),
       salvageVictoryBtn: doc.getElementById('salvage-victory-btn'),
+      partsModal: doc.getElementById('parts-modal'),
+      partsModalCloseBtn: doc.getElementById('parts-modal-close-btn'),
+      partsInventoryList: doc.getElementById('parts-inventory-list'),
+      partsAlliesSummary: doc.getElementById('parts-allies-summary'),
       resultModal: doc.getElementById('result-modal'),
       resultTitle: doc.getElementById('result-title'),
       resultSummary: doc.getElementById('result-summary'),
@@ -91,6 +100,9 @@
     let isLogOpen = false;
     let overclockMode = 'item';
     let flowOverride = null;
+    let displayTurnOverride = null;
+    let tickerKind = 'system';
+    let tickerMessage = '初期手札を選択して出撃してください。';
     let statusMessage = '';
     let activeFlashes = {};
     let pendingReplace = null;
@@ -226,7 +238,10 @@
           const action = ally.turnAction;
           let skillHtml = '<div class="skill-box">加入ターン待機中（次ターンから行動）</div>';
 
-          if (action && action.skill) {
+          if (flowOverride === 'ENEMY') {
+            // 敵フェーズ演出再生中に次ターンのドロー先漏れを防ぐ
+            skillHtml = '<div class="skill-box">エネミー・フェーズ処理中...</div>';
+          } else if (action && action.skill) {
             const skill = action.skill;
             const boxClasses = ['skill-box'];
             if (action.isUltimate) {
@@ -251,6 +266,28 @@
             }
             if (action.powerMultiplier > 1) {
               badges.push('<span class="status-tag tag-aim">出力 ' + action.powerMultiplier.toFixed(2) + 'x</span>');
+            }
+
+            let drawOptionsHtml = '';
+            const drawnOpts = Array.isArray(action.drawnOptions) ? action.drawnOptions : [];
+            if (drawnOpts.length > 1 && !action.overclocked) {
+              drawOptionsHtml =
+                '<div class="draw-options-bar">' +
+                  '<span class="panel-hint">ドロー選択:</span>' +
+                  drawnOpts
+                    .map(function (opt, optIdx) {
+                      const activeCls = optIdx === action.selectedOptionIndex ? ' active' : '';
+                      return (
+                        '<button type="button" class="draw-opt-btn' + activeCls + '" ' +
+                        'data-action="select-draw-option" data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                        'data-option-index="' + optIdx + '"' +
+                        (isBusy || state.phase !== 'PLAYER' ? ' disabled' : '') + '>' +
+                        escapeHtml(opt.skill.name) +
+                        '</button>'
+                      );
+                    })
+                    .join('') +
+                '</div>';
             }
 
             let targetControlsHtml = '';
@@ -294,6 +331,7 @@
 
             skillHtml =
               '<div class="' + boxClasses.join(' ') + '">' +
+                drawOptionsHtml +
                 '<div class="skill-head">' +
                   '<span class="skill-name">' + escapeHtml(skill.name) + '</span>' +
                   '<span>' + badges.join(' ') + '</span>' +
@@ -307,7 +345,8 @@
               '</div>';
           }
 
-          const slotChance = Math.round(100 / data.CONFIG.MAX_EGOS_PER_ALLY);
+          const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
+          const slotChance = Math.round(100 / egoSlots);
           const isOpen = expandedEgoAllies.has(ally.id) ? ' open' : '';
           const egoRows = ally.egos.map(function (ego) {
             return (
@@ -316,7 +355,7 @@
               escapeHtml(ego.ultimateSkill.name) + ']</li>'
             );
           });
-          for (let sIdx = ally.egos.length; sIdx < data.CONFIG.MAX_EGOS_PER_ALLY; sIdx += 1) {
+          for (let sIdx = ally.egos.length; sIdx < egoSlots; sIdx += 1) {
             egoRows.push(
               '<li class="ego-empty-row">[空き枠] ' +
               escapeHtml(data.EMPTY_SLOT_SKILL.name) +
@@ -324,9 +363,20 @@
             );
           }
 
+          const partsList = ally.parts || [];
+          const partsBadgesHtml =
+            '<div class="part-row-inline">' +
+              '<span>改造(' + partsList.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '):</span>' +
+              (partsList.length > 0
+                ? partsList.map(function (p) {
+                    return '<span class="part-tag" title="' + escapeHtml(p.description) + '">' + escapeHtml(p.name) + '</span>';
+                  }).join('')
+                : '<span>なし</span>') +
+            '</div>';
+
           const egoListHtml =
             '<details class="ego-details" data-ally-egos="' + escapeHtml(ally.id) + '"' + isOpen + '>' +
-              '<summary>搭載自我 (' + ally.egos.length + '/' + data.CONFIG.MAX_EGOS_PER_ALLY + '・各枠' + slotChance + '% / 空き枠は基礎打撃)</summary>' +
+              '<summary>搭載自我 (' + ally.egos.length + '/' + egoSlots + '・各枠' + slotChance + '% / 空き枠は基礎打撃)</summary>' +
               '<ul class="ego-mini-list">' +
                 egoRows.join('') +
               '</ul>' +
@@ -351,6 +401,7 @@
                       (ally.shield > 0 ? ' <span class="shield-text">[SHD +' + ally.shield + ']</span>' : '') +
                     '</span>' +
                   '</div>' +
+                  partsBadgesHtml +
                   skillHtml +
                   egoListHtml +
                 '</div>' +
@@ -412,11 +463,13 @@
             .join(' / ');
 
           const spriteHtml = renderSpriteFrame(enemy.iconPath, enemy.name, false);
-          const syncPct = Math.round(engine.getEnemyRecruitChance(enemy) * 100);
+          const syncPct = Math.round(engine.getEnemyRecruitChance(enemy, { state: state }) * 100);
           const isSyncBoosted = !enemy.defeated && (enemy.bugRate > enemy.baseBugRate || enemy.logicBomb);
           const syncBadge = isSyncBoosted
             ? '<span class="status-tag tag-sync-boost">▲ハック同期中</span>'
             : '';
+          const dropPart = enemy.dropPartId ? data.PARTS[enemy.dropPartId] : null;
+          const dropPct = Math.round((enemy.isBoss ? data.CONFIG.BOSS_PART_DROP_CHANCE : data.CONFIG.PART_DROP_CHANCE) * 100);
 
           return (
             '<article class="' + cardClasses + '" data-enemy-id="' + escapeHtml(enemy.id) + '">' +
@@ -442,11 +495,12 @@
                   '</div>' +
                   '<div class="sync-row">' +
                     '<span>乗っ取り加入率: <strong>' + syncPct + '%</strong> ' + syncBadge + '</span>' +
-                    '<span>標的: 完全ランダム</span>' +
+                    '<span>パーツドロップ(' + dropPct + '%): <strong>' + escapeHtml(dropPart ? dropPart.name : '-') + '</strong></span>' +
                   '</div>' +
                   '<div class="enemy-skills-preview">ランダム行動技: ' + skillsPreview + '</div>' +
                   '<div class="enemy-meta-row">' +
-                    '<span>回収可能自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
+                    '<span>回収自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
+                    '<span>標的: 完全ランダム</span>' +
                   '</div>' +
                 '</div>' +
               '</div>' +
@@ -488,13 +542,16 @@
           return (
             '<button type="button" class="btn item-btn" data-item-id="' + escapeHtml(itemId) + '"' +
             (disabled ? ' disabled' : '') +
-            ' title="' + escapeHtml(itemDef.description) + '">' +
-              '<span class="item-btn-title">' + escapeHtml(itemDef.shortName) + ' (残' + count + ')</span>' +
-              '<span class="item-btn-sub">' + escapeHtml(itemDef.name) + '</span>' +
+            ' title="' + escapeHtml(itemDef.name + '：' + itemDef.description) + '">' +
+              '<span class="item-btn-title">' + escapeHtml(itemDef.shortName) + ' (' + count + ')</span>' +
             '</button>'
           );
         })
         .join('');
+
+      const partCount = (state.partInventory || []).length;
+      els.partsBtn.textContent = '⚙ 改造 (' + partCount + ')';
+      els.partsBtn.disabled = state.phase !== 'PLAYER' || isBusy;
 
       els.executeBtn.disabled = !canAct;
 
@@ -513,6 +570,101 @@
         els.emergencyOcBtn.textContent = '⚠ 非常解除';
         els.emergencyOcBtn.disabled = true;
       }
+    }
+
+    function renderCombatTicker() {
+      const badgeLabels = {
+        system: 'LIVE',
+        player: 'PLAYER',
+        support: 'SUPPORT',
+        enemy: 'ENEMY',
+        glitch: 'GLITCH',
+        recruit: 'HIJACK!',
+        part: 'PARTS!',
+        lost: 'LOST!'
+      };
+      els.combatTicker.className = 'combat-ticker ticker-' + tickerKind;
+      els.tickerBadge.textContent = badgeLabels[tickerKind] || 'LIVE';
+      els.tickerText.textContent = tickerMessage;
+    }
+
+    /**
+     * 改造パーツ一覧HTMLを共通生成する（改造モーダル・サルベージ画面共用）
+     */
+    function renderPartInventoryHtml(parts, livingAllies) {
+      if (!parts || parts.length === 0) {
+        return '<div class="salvage-card">所持している未装着の改造パーツはありません。</div>';
+      }
+      return parts
+        .map(function (part) {
+          const equipButtons = livingAllies
+            .map(function (ally) {
+              const partCount = (ally.parts || []).length;
+              const isFull = partCount >= data.CONFIG.MAX_PARTS_PER_ALLY;
+              const slotsFull =
+                (part.effects && part.effects.slotBonus > 0) &&
+                (ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS) >= data.CONFIG.MAX_EGO_SLOTS;
+              const disabled = isFull || slotsFull;
+              return (
+                '<button type="button" class="btn btn-small btn-accent" ' +
+                'data-part-action="equip" data-part-instance-id="' + escapeHtml(part.instanceId) + '" ' +
+                'data-ally-id="' + escapeHtml(ally.id) + '"' + (disabled ? ' disabled' : '') + '>' +
+                escapeHtml(ally.code) + 'へ装着(' + partCount + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + ')' +
+                '</button>'
+              );
+            })
+            .join('');
+
+          return (
+            '<div class="salvage-card">' +
+              '<div class="unit-top">' +
+                '<strong>' + escapeHtml(part.name) + '</strong>' +
+                '<span class="part-tag">' + escapeHtml(part.shortName) + '</span>' +
+              '</div>' +
+              '<div class="panel-hint">' + escapeHtml(part.description) + '（拾得元: ' + escapeHtml(part.fromEnemyName || '-') + '）</div>' +
+              '<div class="salvage-install-row">' +
+                equipButtons +
+                '<button type="button" class="btn btn-small btn-ghost" data-part-action="discard" data-part-instance-id="' + escapeHtml(part.instanceId) + '">破棄</button>' +
+              '</div>' +
+            '</div>'
+          );
+        })
+        .join('');
+    }
+
+    function renderAllyModSummaryHtml(ally) {
+      if (ally.lost) {
+        return (
+          '<div class="deck-card lost-unit">' +
+            '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+            '<span class="status-tag tag-lost">永久ロスト済み</span>' +
+          '</div>'
+        );
+      }
+      const parts = ally.parts || [];
+      const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
+      return (
+        '<div class="deck-card">' +
+          '<div class="unit-top">' +
+            '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+            '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我枠 ' + ally.egos.length + '/' + egoSlots + ' ｜ パーツ ' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '</span>' +
+          '</div>' +
+          (parts.length > 0
+            ? parts.map(function (p) {
+                return '<div class="deck-ego-row"><span><strong>' + escapeHtml(p.name) + '</strong> — ' + escapeHtml(p.description) + '</span></div>';
+              }).join('')
+            : '<div class="panel-hint">装着パーツなし</div>') +
+        '</div>'
+      );
+    }
+
+    function renderPartsModal() {
+      if (els.partsModal.classList.contains('hidden')) {
+        return;
+      }
+      const livingAllies = engine.getLivingAllies(state);
+      els.partsInventoryList.innerHTML = renderPartInventoryHtml(state.partInventory, livingAllies);
+      els.partsAlliesSummary.innerHTML = state.allies.map(renderAllyModSummaryHtml).join('');
     }
 
     function renderBattleLog() {
@@ -547,7 +699,7 @@
     }
 
     function renderSalvageModal() {
-      if (state.phase !== 'SALVAGE') {
+      if (isBusy || state.phase !== 'SALVAGE') {
         els.salvagePanel.classList.add('hidden');
         pendingReplace = null;
         return;
@@ -557,8 +709,8 @@
       els.salvageVictoryBtn.classList.toggle('hidden', !state.campaignCleared);
 
       els.salvageSubtitle.textContent = state.campaignCleared
-        ? 'セクター' + state.wave + ' を制圧しました！回収した自我を組み込んでから「制覇リザルトへ」またはエンドレス領域へ進めます。'
-        : '撃破した敵のバックアップ自我を回収しました。生存中の味方へ組み込むか、デッキ整理後に次のセクターへ進んでください。';
+        ? 'セクター' + state.wave + ' を制圧しました！回収した自我やパーツを組み込んでから「制覇リザルトへ」またはエンドレス領域へ進めます。'
+        : '撃破した敵のバックアップ自我やパーツを回収しました。組み込み・整理後に次のセクターへ進んでください。';
 
       const livingAllies = engine.getLivingAllies(state);
 
@@ -570,7 +722,8 @@
             const ego = item.ego;
             const installButtons = livingAllies
               .map(function (ally) {
-                const isFull = ally.egos.length >= data.CONFIG.MAX_EGOS_PER_ALLY;
+                const maxSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
+                const isFull = ally.egos.length >= maxSlots;
                 return (
                   '<button type="button" class="btn btn-small btn-accent" ' +
                   'data-salvage-action="install" data-salvage-id="' + escapeHtml(item.salvageId) + '" ' +
@@ -626,6 +779,8 @@
           .join('');
       }
 
+      els.salvagePartsList.innerHTML = renderPartInventoryHtml(state.partInventory, livingAllies);
+
       els.salvageAlliesDecks.innerHTML = state.allies
         .map(function (ally) {
           if (ally.lost) {
@@ -637,12 +792,18 @@
             );
           }
           const canRemove = ally.egos.length > 1;
+          const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
+          const parts = ally.parts || [];
+          const partTags = parts.length > 0
+            ? parts.map(function (p) { return '<span class="part-tag">' + escapeHtml(p.name) + '</span>'; }).join('')
+            : '<span>なし</span>';
           return (
             '<div class="deck-card">' +
               '<div class="unit-top">' +
                 '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
-                '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + data.CONFIG.MAX_EGOS_PER_ALLY + '</span>' +
+                '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + egoSlots + '</span>' +
               '</div>' +
+              '<div class="part-row-inline"><span>改造(' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '):</span>' + partTags + '</div>' +
               ally.egos
                 .map(function (ego, idx) {
                   return (
@@ -662,7 +823,7 @@
     }
 
     function renderResultModal() {
-      if (state.phase !== 'VICTORY' && state.phase !== 'DEFEAT') {
+      if (isBusy || (state.phase !== 'VICTORY' && state.phase !== 'DEFEAT')) {
         els.resultModal.classList.add('hidden');
         return;
       }
@@ -686,11 +847,13 @@
         els.resultLostList.innerHTML = state.lostRecords
           .map(function (rec) {
             const egoList = rec.lostEgos.map(function (e) { return e.name; }).join(', ') || 'なし';
+            const partList = (rec.lostParts || []).map(function (p) { return p.name; }).join(', ') || 'なし';
             return (
               '<div class="deck-card">' +
                 '<strong>[セクター' + rec.wave + ' T' + rec.turn + '] ' + escapeHtml(rec.allyCode) + ' ' + escapeHtml(rec.allyName) + '</strong>' +
                 '<div>撃破元: ' + escapeHtml(rec.killerName) + '</div>' +
                 '<div>喪失した自我: ' + escapeHtml(egoList) + '</div>' +
+                '<div>喪失したパーツ: ' + escapeHtml(partList) + '</div>' +
               '</div>'
             );
           })
@@ -707,11 +870,12 @@
       els.draftModal.classList.remove('hidden');
       const starter = state.allies[0];
       if (starter) {
+        const initSlots = starter.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
         els.draftAllyPreview.innerHTML =
           renderSpriteFrame(starter.iconPath, starter.name, starter.flipIcon) +
           '<div>' +
             '<div><span class="slot-badge ally-code">' + escapeHtml(starter.code) + '</span> <strong>' + escapeHtml(starter.name) + '</strong> (' + escapeHtml(starter.roleLabel) + ')</div>' +
-            '<div class="panel-hint">最大HP ' + starter.maxHp + ' ｜ 初期スロット 3 / ' + data.CONFIG.MAX_EGOS_PER_ALLY + '</div>' +
+            '<div class="panel-hint">最大HP ' + starter.maxHp + ' ｜ 初期自我枠 ' + initSlots + '（パーツ改造で最大' + data.CONFIG.MAX_EGO_SLOTS + 'まで拡張可）</div>' +
           '</div>';
       }
 
@@ -740,17 +904,20 @@
 
     function render() {
       ensureSelectedAlly();
+      const shownTurn = displayTurnOverride !== null ? displayTurnOverride : state.turn;
       els.sectorLabel.textContent = 'SECTOR ' + state.wave + (state.endlessMode ? ' [ENDLESS]' : '');
       els.waveTitle.textContent = state.waveTitle;
-      els.turnLabel.textContent = 'TURN ' + state.turn;
+      els.turnLabel.textContent = 'TURN ' + shownTurn;
       els.speedToggleBtn.textContent = instantMode ? '演出: 即時' : '演出: 通常';
 
       renderPhaseFlow();
+      renderActionBar();
+      renderCombatTicker();
       renderAllies();
       renderEnemies();
-      renderActionBar();
       renderBattleLog();
       renderDraftModal();
+      renderPartsModal();
       renderSalvageModal();
       renderResultModal();
     }
@@ -791,8 +958,10 @@
       els.overclockModal.classList.add('hidden');
     }
 
-    async function playEvents(events) {
-      const stepMs = instantMode ? 0 : 320;
+    async function playEvents(events, collectEnemySummary) {
+      const stepMs = instantMode ? 0 : 380;
+      const summaryLines = [];
+
       for (let i = 0; i < events.length; i += 1) {
         const ev = events[i];
         activeFlashes = {};
@@ -801,21 +970,39 @@
           (ev.targetIds || []).forEach(function (id) {
             activeFlashes[id] = 'flash-damage';
           });
+          tickerKind = 'player';
         } else if (ev.type === 'ally_support') {
           activeFlashes[ev.allyId] = 'flash-action';
           (ev.targetIds || []).forEach(function (id) {
             activeFlashes[id] = 'flash-support';
           });
+          tickerKind = 'support';
         } else if (ev.type === 'enemy_attack') {
           activeFlashes[ev.enemyId] = 'flash-action';
           activeFlashes[ev.targetAllyId] = 'flash-damage';
+          tickerKind = ev.allyLost ? 'lost' : 'enemy';
         } else if (ev.type === 'enemy_glitch_void') {
           activeFlashes[ev.enemyId] = 'flash-glitch';
+          tickerKind = 'glitch';
         } else if (ev.type === 'enemy_glitch_misfire') {
           activeFlashes[ev.enemyId] = 'flash-glitch';
           activeFlashes[ev.targetEnemyId] = 'flash-damage';
+          tickerKind = 'glitch';
         } else if (ev.type === 'enemy_recruited') {
           activeFlashes[ev.allyId] = 'flash-recruit';
+          tickerKind = 'recruit';
+        } else if (ev.type === 'part_dropped') {
+          activeFlashes[ev.enemyId] = 'flash-action';
+          tickerKind = 'part';
+        } else if (ev.type === 'phase_change') {
+          tickerKind = ev.phase === 'DEFEAT' ? 'lost' : 'system';
+        }
+
+        if (ev.text) {
+          tickerMessage = ev.text;
+          if (collectEnemySummary && ev.type !== 'phase_change') {
+            summaryLines.push(ev.text);
+          }
         }
 
         render();
@@ -824,6 +1011,7 @@
         }
       }
       activeFlashes = {};
+      return summaryLines;
     }
 
     async function handleExecuteTurn() {
@@ -833,22 +1021,31 @@
 
       isBusy = true;
       setStatus('');
+      displayTurnOverride = state.turn;
       flowOverride = 'PLAYER_EXEC';
       render();
 
       const playerRes = engine.executePlayerPhase(state);
-      await playEvents(playerRes.events || []);
+      await playEvents(playerRes.events || [], false);
 
       if (state.phase === 'ENEMY') {
         flowOverride = 'ENEMY';
+        tickerKind = 'enemy';
+        tickerMessage = 'エネミー・フェーズ突入：ランダム行動判定中...';
         render();
         if (!instantMode) {
           await delay(260);
         }
         const enemyRes = engine.executeEnemyPhase(state);
-        await playEvents(enemyRes.events || []);
+        const enemySummary = await playEvents(enemyRes.events || [], true);
+        if (enemySummary.length > 0 && state.phase === 'PLAYER') {
+          // 次ターンへ進んだ後も前ターンの敵行動を一目で追えるようテロップに残す
+          tickerKind = 'enemy';
+          tickerMessage = '【前ターン敵行動】' + enemySummary.join(' ／ ');
+        }
       }
 
+      displayTurnOverride = null;
       flowOverride = null;
       isBusy = false;
       render();
@@ -896,15 +1093,29 @@
         if (res.ok) {
           draftSelection.clear();
           setStatus('');
+          tickerKind = 'system';
+          tickerMessage = 'セクター' + state.wave + ' 開始！ターゲットやアイテムを決めて実行してください。';
         } else {
           setStatus(res.error);
         }
         render();
       });
 
-      // 味方カードの選択＆ターゲット変更ボタン
+      // 味方カードの選択＆ターゲット・ドロー候補切替（details 開閉時は再描画を抑止する）
       els.alliesList.addEventListener('click', function (e) {
         if (isBusy) {
+          return;
+        }
+        if (e.target.closest('details')) {
+          return;
+        }
+        const drawOptBtn = e.target.closest('[data-action="select-draw-option"]');
+        if (drawOptBtn) {
+          const allyId = drawOptBtn.getAttribute('data-ally-id');
+          const optIdx = Number(drawOptBtn.getAttribute('data-option-index'));
+          const res = engine.selectAllyDrawnOption(state, allyId, optIdx);
+          setStatus(res.ok ? '' : res.error);
+          render();
           return;
         }
         const targetBtn = e.target.closest('[data-action="set-target"]');
@@ -1031,8 +1242,52 @@
         handleExecuteTurn();
       });
 
-      // サルベージ画面の組み込み・上書き・破棄・外す
+      // 改造パーツモーダル開閉・装着・破棄（サルベージ画面とも共通処理）
+      function handlePartActionClick(e) {
+        const btn = e.target.closest('[data-part-action]');
+        if (!btn) {
+          return false;
+        }
+        const partAction = btn.getAttribute('data-part-action');
+        const instanceId = btn.getAttribute('data-part-instance-id');
+        const allyId = btn.getAttribute('data-ally-id');
+
+        if (partAction === 'equip') {
+          const res = engine.equipPart(state, instanceId, allyId);
+          setStatus(res.ok ? res.message : res.error);
+          if (res.ok) {
+            tickerKind = 'part';
+            tickerMessage = res.message;
+          }
+          render();
+          return true;
+        }
+        if (partAction === 'discard') {
+          const res = engine.discardPart(state, instanceId);
+          setStatus(res.ok ? res.message : res.error);
+          render();
+          return true;
+        }
+        return false;
+      }
+
+      els.partsBtn.addEventListener('click', function () {
+        if (isBusy || state.phase !== 'PLAYER') {
+          return;
+        }
+        els.partsModal.classList.remove('hidden');
+        renderPartsModal();
+      });
+      els.partsModalCloseBtn.addEventListener('click', function () {
+        els.partsModal.classList.add('hidden');
+      });
+      els.partsInventoryList.addEventListener('click', handlePartActionClick);
+
+      // サルベージ画面の組み込み・上書き・破棄・外す・パーツ装着
       els.salvagePanel.addEventListener('click', function (e) {
+        if (handlePartActionClick(e)) {
+          return;
+        }
         const btn = e.target.closest('[data-salvage-action]');
         if (!btn) {
           return;
@@ -1083,6 +1338,10 @@
         pendingReplace = null;
         const res = engine.proceedToNextWave(state);
         setStatus(res.ok ? '' : res.error);
+        if (res.ok) {
+          tickerKind = 'system';
+          tickerMessage = state.waveTitle + ' に進入しました！';
+        }
         render();
       });
 
@@ -1095,6 +1354,10 @@
       els.resultEndlessBtn.addEventListener('click', function () {
         const res = engine.proceedToNextWave(state);
         setStatus(res.ok ? '' : res.error);
+        if (res.ok) {
+          tickerKind = 'system';
+          tickerMessage = state.waveTitle + ' に進入しました！';
+        }
         render();
       });
 
@@ -1103,12 +1366,16 @@
           return;
         }
         closeOverclockModal();
+        els.partsModal.classList.add('hidden');
         draftSelection.clear();
         state = engine.createGameState();
         selectedAllyId = null;
         pendingReplace = null;
         activeFlashes = {};
         flowOverride = null;
+        displayTurnOverride = null;
+        tickerKind = 'system';
+        tickerMessage = '初期手札を選択して出撃してください。';
         setStatus('新規出撃を開始しました。');
         render();
       }

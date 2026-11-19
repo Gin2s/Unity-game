@@ -61,6 +61,8 @@ function pushTestAlly(state, code, name, maxHp = 80, egoIds = ['phantom_spike', 
     flipIcon: true,
     lost: false,
     recruited: true,
+    egoSlots: ArkData.CONFIG.BASE_EGO_SLOTS,
+    parts: [],
     egos: egoIds.map((id) => ArkData.cloneEgo(id)),
     turnAction: null
   };
@@ -77,6 +79,9 @@ test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・
   assert.equal(state.allies.length, 1);
   assert.equal(state.allies[0].code, 'ARK-01');
   assert.equal(state.allies[0].maxHp, 105);
+  assert.equal(state.allies[0].egoSlots, 3);
+  assert.deepEqual(state.allies[0].parts, []);
+  assert.deepEqual(state.partInventory, []);
   assert.equal(state.allies[0].iconPath, 'visual/2.png');
   assert.equal(state.allies[0].egos.length, 0);
   assert.equal(state.enemies.length, 3);
@@ -122,7 +127,7 @@ test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・
   assert.equal(ArkEngine.rerollStarterDraft(state).ok, false);
 });
 
-test('2. 5枠固定ドロー：搭載自我・ロスト除外・空き枠（基礎打撃）と再ドロー復帰', () => {
+test('2. 初期3枠固定ドロー：搭載自我・ロスト除外・空き枠（基礎打撃）と再ドロー復帰', () => {
   const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'junk09']);
   const ally2 = pushTestAlly(state, 'SUB-01', '鹵獲ドローン', 70, ['ego_berserker', 'ego_sniper']);
   const ally3 = pushTestAlly(state, 'SUB-02', '鹵獲タレット', 80, ['ego_fortress', 'ego_leech']);
@@ -146,34 +151,34 @@ test('2. 5枠固定ドロー：搭載自我・ロスト除外・空き枠（基�
     true
   );
 
-  // 5枠固定リールで空き枠 (slot 4 >= 3) を引くと弱い基礎打撃(8ダメ)になる
-  ArkEngine.drawTurnSkills(state, createSeqRng([0.85, 0.0, 0.99]));
-  assert.equal(state.allies[0].turnAction.isEmptySlot, true);
-  assert.equal(state.allies[0].turnAction.egoIndex, -1);
-  assert.equal(state.allies[0].turnAction.skill.id, ArkData.EMPTY_SLOT_SKILL.id);
-  assert.equal(state.allies[0].turnAction.skill.power, 8);
+  // 分母3の固定リールで、2/3搭載の ally3 が slot 2 (>= 2) を引くと弱い基礎打撃(8ダメ)になる
+  ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.99, 0.7]));
+  assert.equal(ally3.turnAction.isEmptySlot, true);
+  assert.equal(ally3.turnAction.egoIndex, -1);
+  assert.equal(ally3.turnAction.skill.id, ArkData.EMPTY_SLOT_SKILL.id);
+  assert.equal(ally3.turnAction.skill.power, 8);
 
   // 空き枠を引いた状態で再ドローすると搭載済み自我から引き直せる
   const rerollFromEmpty = ArkEngine.useItem(
     state,
     'reroll',
-    state.allies[0].id,
+    ally3.id,
     {},
     createSeqRng([0.0, 0.99])
   );
   assert.equal(rerollFromEmpty.ok, true);
-  assert.equal(state.allies[0].turnAction.isEmptySlot, false);
-  assert.equal(state.allies[0].turnAction.egoId, 'vanguard_blade');
+  assert.equal(ally3.turnAction.isEmptySlot, false);
+  assert.equal(ally3.turnAction.egoId, 'ego_fortress');
 });
 
 test('3. アイテム4種（回復弱体化）＋非常オーバークロックが機能する', () => {
   const state = createDraftedState(
     ['vanguard_blade', 'aegis_core', 'junk09'],
-    createSeqRng([0.45, 0.9], 0.9)
+    createSeqRng([0.7, 0.9], 0.9)
   );
   const ally0 = state.allies[0];
   const ally1 = pushTestAlly(state, 'SUB-01', '鹵獲ジャマー', 65, ['ego_scrambler', 'ego_spark']);
-  ArkEngine.drawTurnSkills(state, createSeqRng([0.45, 0.9, 0.1, 0.9]));
+  ArkEngine.drawTurnSkills(state, createSeqRng([0.7, 0.9, 0.1, 0.9]));
 
   // ally0 は index 2 (junk09) を引いている想定
   assert.equal(ally0.turnAction.egoId, 'junk09');
@@ -314,16 +319,18 @@ test('6. ハッキング連動・乗っ取り同期（引き下げ後加入率�
       e.hp = 10;
     });
 
-    // enemyA: chance 11.0% -> 0.05 で加入(2体目)
-    // enemyB: chance 12.5% -> 0.50 で非加入
-    // enemyC: chance 10.0% -> 0.05 で加入(3体目)
-    const res = ArkEngine.executePlayerPhase(state, createSeqRng([0.05, 0.5, 0.05], 0.9));
+    // enemyA: recruit(0.05 < 11% -> 加入), drop(0.9 -> 非drop)
+    // enemyB: recruit(0.50 >= 12.5% -> 非加入), drop(0.9 -> 非drop)
+    // enemyC: recruit(0.05 < 10% -> 加入), drop(0.9 -> 非drop)
+    const res = ArkEngine.executePlayerPhase(state, createSeqRng([0.05, 0.9, 0.5, 0.9, 0.05, 0.9], 0.9));
     assert.equal(res.ok, true);
     assert.equal(state.allies.length, 3);
     assert.equal(res.events.filter((e) => e.type === 'enemy_recruited').length, 2);
 
     const rec1 = state.allies[1];
     assert.equal(rec1.code, 'SUB-01');
+    assert.equal(rec1.egoSlots, 3);
+    assert.deepEqual(rec1.parts, []);
     assert.equal(rec1.iconPath, state.enemies[0].iconPath);
     assert.equal(rec1.flipIcon, true);
     assert.equal(rec1.egos.length, 1);
@@ -337,7 +344,7 @@ test('6. ハッキング連動・乗っ取り同期（引き下げ後加入率�
 
     state.enemies[0].hp = 5;
     ArkEngine.setAllyTarget(state, state.allies[0].id, state.enemies[0].id);
-    const overCapRes = ArkEngine.executePlayerPhase(state, createSeqRng([0.01], 0.01));
+    const overCapRes = ArkEngine.executePlayerPhase(state, createSeqRng([0.01, 0.9], 0.9));
     assert.equal(overCapRes.events.filter((e) => e.type === 'enemy_recruited').length, 0);
     assert.equal(state.allies.length, 3);
   }
@@ -351,9 +358,9 @@ test('6. ハッキング連動・乗っ取り同期（引き下げ後加入率�
     state.enemies[0].hp = 25; // 反動10では生存→論理爆弾22で撃破
 
     // chance = min(0.45, 0.05 + 100*0.0025 + 0.10) = 0.40 (ボーナスなしなら0.30)
-    // recruit rng=0.35 を使い、論理爆弾ボーナス(+10%)が乗っている場合のみ加入成功する境界で確認
+    // recruit rng=0.35 + drop rng=0.9
     const rng = createSeqRng([
-      0.0, 0.0, 0.1, 0.1, 0.35,
+      0.0, 0.0, 0.1, 0.1, 0.35, 0.9,
       0.0, 0.99, 0.0,
       0.0, 0.99, 0.0
     ], 0.9);
@@ -496,14 +503,14 @@ test('8. 味方HP0での永久ロスト（搭載自我の喪失・引き継ぎ�
   assert.equal(state.phase, 'DEFEAT');
 });
 
-test('9. 回収した敵バックアップ自我の組み込み・上書き・破棄と実戦ドロー反映', () => {
+test('9. 回収した敵バックアップ自我の組み込み・パーツ分母拡張・上書き・実戦ドロー反映', () => {
   const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'junk09']);
   state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
   state.enemies.forEach((e) => {
     e.hp = 5;
   });
-  // enemyA だけ加入させて(0.1)、残り2体は非加入(0.9)
-  ArkEngine.executePlayerPhase(state, createSeqRng([0.1, 0.9, 0.9]));
+  // enemyA だけ加入させて(0.05)、ほかは非加入・非ドロップ(0.9)
+  ArkEngine.executePlayerPhase(state, createSeqRng([0.05, 0.9, 0.9, 0.9, 0.9, 0.9]));
   assert.equal(state.phase, 'SALVAGE');
   assert.equal(state.salvagePool.length, 3);
   assert.equal(state.allies.length, 2);
@@ -514,11 +521,25 @@ test('9. 回収した敵バックアップ自我の組み込み・上書き・�
   const salvage1 = state.salvagePool[1];
   const salvage2 = state.salvagePool[2];
 
-  // 加入味方へ1件組み込み
+  // 加入味方(1/3)へ1件組み込み → 2/3
   assert.equal(ArkEngine.installSalvagedEgo(state, salvage0.salvageId, ally1.id).ok, true);
   assert.equal(ally1.egos.length, 2);
 
-  // ally0 (3 -> 4 -> 5) へ残りを組み込み、さらにテスト用サルベージで上書き検証
+  // ally0 は初期分母3(3/3)なのでこのままでは上書き要求になる
+  const fullAt3 = ArkEngine.installSalvagedEgo(state, salvage1.salvageId, ally0.id);
+  assert.equal(fullAt3.ok, false);
+  assert.equal(fullAt3.needReplace, true);
+
+  // 拡張メモリ・ラックを2つ装着して分母を 3 -> 5 に拡張すると、上書きなしで5枠まで組める
+  const mem1 = ArkData.clonePart('memory_expander');
+  mem1.instanceId = 'test_mem_1';
+  const mem2 = ArkData.clonePart('memory_expander');
+  mem2.instanceId = 'test_mem_2';
+  state.partInventory.push(mem1, mem2);
+  assert.equal(ArkEngine.equipPart(state, 'test_mem_1', ally0.id).ok, true);
+  assert.equal(ArkEngine.equipPart(state, 'test_mem_2', ally0.id).ok, true);
+  assert.equal(ally0.egoSlots, 5);
+
   assert.equal(ArkEngine.installSalvagedEgo(state, salvage1.salvageId, ally0.id).ok, true);
   assert.equal(ArkEngine.installSalvagedEgo(state, salvage2.salvageId, ally0.id).ok, true);
   assert.equal(ally0.egos.length, 5);
@@ -554,7 +575,7 @@ test('10. Wave 1 → 4 クリア → エンドレス Wave 5 までの通しシ�
       e.hp = 5;
     });
 
-    ArkEngine.executePlayerPhase(state, createSeqRng([0.9, 0.9, 0.9]));
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.9, 0.9, 0.9, 0.9, 0.9, 0.9]));
     assert.equal(state.phase, 'SALVAGE');
 
     if (w < 4) {
@@ -574,7 +595,104 @@ test('10. Wave 1 → 4 クリア → エンドレス Wave 5 までの通しシ�
   assert.equal(state.enemies.length, 3);
 });
 
-test('11. 静的整合性チェック：HTML/UI の ID 一致と全ドットアイコン PNG 実在確認', () => {
+test('11. 改造パーツシステム（ドロップ・分母+1・HP+30・2回ドロー・威力/ハック/盾・永久ロスト消失）', () => {
+  // 11-A: 通常敵の40%ドロップ、ボスの100%ドロップ確認
+  {
+    const state = createDraftedState(['glitch_frag', 'vanguard_blade', 'hex_intruder']);
+    state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill;
+    state.enemies[0].hp = 5;
+    state.enemies[1].hp = 5;
+    state.enemies[2].hp = 5;
+    state.enemies[2].isBoss = true;
+    state.enemies[2].dropPartId = 'memory_expander';
+
+    // A: recruit(0.9), drop(0.2 < 0.4 -> ドロップ)
+    // B: recruit(0.9), drop(0.6 >= 0.4 -> 非ドロップ)
+    // C(Boss): recruit(0.9), drop(0.99 < 1.0 -> 確定ドロップ)
+    const res = ArkEngine.executePlayerPhase(state, createSeqRng([0.9, 0.2, 0.9, 0.6, 0.9, 0.99]));
+    assert.equal(res.events.filter((e) => e.type === 'part_dropped').length, 2);
+    assert.equal(state.partInventory.length, 2);
+  }
+
+  // 11-B: 各パーツ装着・即時効果・2回ドロー・選択切替・永久ロスト消失
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally = state.allies[0];
+
+    const pDual = ArkData.clonePart('dual_core_cpu');
+    pDual.instanceId = 'p_dual';
+    const pHp = ArkData.clonePart('titanium_chassis');
+    pHp.instanceId = 'p_hp';
+    const pCap = ArkData.clonePart('overclock_capacitor');
+    pCap.instanceId = 'p_cap';
+    const pExtra = ArkData.clonePart('auto_barrier_unit');
+    pExtra.instanceId = 'p_extra';
+    state.partInventory.push(pDual, pHp, pCap, pExtra);
+
+    // 戦闘中に dual_core_cpu を装着するとその場で2枚目が追加ドローされる
+    assert.equal(ally.turnAction.drawnOptions.length, 1);
+    assert.equal(ArkEngine.equipPart(state, 'p_dual', ally.id, createSeqRng([0.34, 0.9])).ok, true);
+    assert.equal(ally.turnAction.drawnOptions.length, 2);
+    assert.equal(ally.turnAction.drawnOptions[1].egoId, 'hex_intruder');
+
+    // selectAllyDrawnOption で2枚目の候補に切り替え可能
+    const selRes = ArkEngine.selectAllyDrawnOption(state, ally.id, 1);
+    assert.equal(selRes.ok, true);
+    assert.equal(ally.turnAction.egoId, 'hex_intruder');
+
+    // titanium_chassis で maxHp + 30, hp + 30
+    const prevMaxHp = ally.maxHp;
+    const prevHp = ally.hp;
+    assert.equal(ArkEngine.equipPart(state, 'p_hp', ally.id).ok, true);
+    assert.equal(ally.maxHp, prevMaxHp + 30);
+    assert.equal(ally.hp, prevHp + 30);
+
+    // overclock_capacitor で非常OCコスト軽減 (25% -> 20%) と威力+20%
+    assert.equal(ArkEngine.equipPart(state, 'p_cap', ally.id).ok, true);
+    assert.equal(ArkEngine.getEmergencyOverclockCost(ally), Math.ceil(ally.maxHp * 0.2));
+
+    // パーツ上限3個を超えると装着拒否
+    assert.equal(ArkEngine.equipPart(state, 'p_extra', ally.id).ok, false);
+
+    // 乗っ取りアンテナ・自動バリア・ハックバグ+6%・威力+20%の実戦適用検証
+    const ally2 = pushTestAlly(state, 'SUB-01', 'アンテナ機', 80, ['vanguard_blade', 'hex_intruder']);
+    const pAnt = ArkData.clonePart('hijack_antenna');
+    pAnt.instanceId = 'p_ant';
+    const pBar = ArkData.clonePart('auto_barrier_unit');
+    pBar.instanceId = 'p_bar';
+    state.partInventory.push(pAnt, pBar);
+    assert.equal(ArkEngine.equipPart(state, 'p_ant', ally2.id).ok, true);
+    assert.equal(ArkEngine.equipPart(state, 'p_bar', ally2.id).ok, true);
+    assert.equal(ally2.shield, 8);
+
+    // アンテナ+8%が敵加入率に加算される
+    const baseEnemy = { bugRate: 24, logicBomb: false };
+    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(baseEnemy, { state }) - 0.19) < 0.0001);
+
+    // ally2 が hex_intruder を撃つとハック時バグ度+6%が上乗せされる (20 + 6 = +26)
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.9, 0.34, 0.9, 0.34, 0.9]));
+    const enemyA = state.enemies[0];
+    const bugBefore = enemyA.bugRate;
+    ArkEngine.setAllyTarget(state, ally.id, enemyA.id);
+    ArkEngine.setAllyTarget(state, ally2.id, enemyA.id);
+    enemyA.hp = 200;
+    const execRes = ArkEngine.executePlayerPhase(state, createSeqRng([0.9], 0.9));
+    assert.equal(execRes.ok, true);
+    // ally (overclock_capacitor 1.2x) -> 24 * 1.2 = 29 ダメ, ally2 -> 10ダメ + bug (+26)
+    assert.equal(enemyA.hp, 200 - 29 - 10);
+    assert.equal(enemyA.bugRate, bugBefore + 26);
+
+    // ally が撃破されると装着パーツも失われ lostRecords.lostParts に記録される
+    ally.hp = 1;
+    state.enemies.forEach((e) => { e.bugRate = 0; });
+    ArkEngine.executeEnemyPhase(state, createSeqRng([0.0, 0.99, 0.0, 0.0, 0.99, 0.9, 0.0, 0.99, 0.9], 0.9));
+    assert.equal(ally.lost, true);
+    assert.equal(ally.parts.length, 0);
+    assert.equal(state.lostRecords[0].lostParts.length, 3);
+  }
+});
+
+test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガード・全ドットアイコン PNG 実在確認', () => {
   const html = fs.readFileSync(path.join(protoRoot, 'index.html'), 'utf8');
   const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
 
@@ -588,13 +706,25 @@ test('11. 静的整合性チェック：HTML/UI の ID 一致と全ドットア�
     'log-count-badge',
     'log-latest-preview',
     'emergency-oc-btn',
-    'overclock-modal-desc'
+    'overclock-modal-desc',
+    'combat-ticker',
+    'ticker-badge',
+    'ticker-text',
+    'parts-btn',
+    'parts-modal',
+    'parts-modal-close-btn',
+    'parts-inventory-list',
+    'parts-allies-summary',
+    'salvage-parts-list'
   ].forEach((id) => {
     assert.equal(uiIds.includes(id), true, `ui.js に ${id} の参照がありません`);
   });
   uiIds.forEach((id) => {
     assert.equal(htmlIds.has(id), true, `index.html に id="${id}" が存在しません`);
   });
+
+  // 搭載自我 <details> のクリックバブリング抑止ガードが存在する
+  assert.equal(uiJs.includes("e.target.closest('details')"), true);
 
   // 初期味方と全12種敵の iconPath が実在し有効な PNG ヘッダを持つことを検証
   const iconPaths = [

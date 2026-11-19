@@ -78,6 +78,8 @@ body {
   padding: 3px 9px;
   border-radius: 4px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .turn-pill {
@@ -151,7 +153,7 @@ body {
   background: rgba(239, 68, 68, 0.16);
   border-color: var(--warning);
   color: #fde68a;
-  padding: 9px 12px;
+  padding: 5px 10px;
 }
 
 .btn-emergency:hover:not(:disabled) {
@@ -215,11 +217,11 @@ body {
 /* --- バトルフィールド --- */
 #battlefield {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 720px) {
   #battlefield {
     grid-template-columns: 1fr;
   }
@@ -325,8 +327,8 @@ body {
 }
 
 .pixel-frame {
-  width: 76px;
-  height: 76px;
+  width: 64px;
+  height: 64px;
   flex-shrink: 0;
   background: #000000;
   border: 1px solid var(--border);
@@ -634,18 +636,62 @@ body {
   border: 1px solid #1e293b;
 }
 
-/* --- アクションバー --- */
+/* --- 2回ドロー選択＆装着パーツ表示 --- */
+.draw-options-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.draw-opt-btn {
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--muted);
+}
+
+.draw-opt-btn.active {
+  border-color: var(--ultimate);
+  background: rgba(250, 204, 21, 0.14);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.part-row-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.part-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
+/* --- アクションバー（上部コンパクト固定） --- */
 #action-bar {
   position: sticky;
-  top: 8px;
+  top: 4px;
   z-index: 20;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px 12px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
@@ -654,18 +700,19 @@ body {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .selected-banner {
+  font-size: 12px;
   font-weight: 700;
   color: var(--accent);
 }
 
 .status-banner {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--warning);
-  min-height: 18px;
+  min-height: 16px;
 }
 
 .action-controls {
@@ -673,36 +720,90 @@ body {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .item-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .item-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
 }
 
 .item-btn-title {
-  font-size: 12px;
+  font-size: 11px;
 }
 
-.item-btn-sub {
-  font-size: 10px;
-  color: var(--muted);
-  font-weight: 400;
+#parts-btn {
+  padding: 5px 10px;
 }
 
 #execute-btn {
-  padding: 10px 20px;
-  font-size: 13px;
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+/* --- ライブ実況テロップ --- */
+.combat-ticker {
+  background: #0f1620;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.combat-ticker.ticker-enemy {
+  border-left-color: var(--danger);
+}
+
+.combat-ticker.ticker-glitch {
+  border-left-color: var(--glitch);
+}
+
+.combat-ticker.ticker-player,
+.combat-ticker.ticker-support {
+  border-left-color: var(--primary);
+}
+
+.combat-ticker.ticker-recruit {
+  border-left-color: #8cffff;
+}
+
+.combat-ticker.ticker-part {
+  border-left-color: var(--ultimate);
+}
+
+.combat-ticker.ticker-lost {
+  border-left-color: var(--danger);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.ticker-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #1e293b;
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ticker-text {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* --- 戦闘ログ（折りたたみ） --- */
@@ -792,6 +893,7 @@ body {
 .log-victory { color: #bbf7d0; background: rgba(34, 197, 94, 0.14); font-weight: 700; }
 .log-salvage { color: #7dd3fc; }
 .log-recruit { color: #8cffff; background: rgba(140, 255, 255, 0.12); font-weight: 700; }
+.log-part { color: #fde68a; background: rgba(245, 158, 11, 0.12); font-weight: 700; }
 
 /* --- モーダル・サルベージ --- */
 .modal {
