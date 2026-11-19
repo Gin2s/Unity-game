@@ -128,7 +128,10 @@
    */
   function generateDraftPool(rng) {
     const randomFn = getRng(rng);
-    const allIds = Object.keys(ArkData.EGOS);
+    const excluded = new Set(ArkData.DRAFT_EXCLUDED_EGO_IDS || []);
+    const allIds = Object.keys(ArkData.EGOS).filter(function (id) {
+      return !excluded.has(id);
+    });
     const picked = new Set();
 
     function pickByRole(role, count) {
@@ -626,22 +629,40 @@
   }
 
   /**
-   * 敵撃破時の低確率（25%）味方化抽選
+   * ハッキング連動・乗っ取り同期（Sync Hijack）：
+   * 敵のバグ度上昇と論理爆弾の有無から味方加入率を算出する
+   */
+  function getEnemyRecruitChance(enemy, options) {
+    if (!enemy) {
+      return 0;
+    }
+    const opts = options || {};
+    const hasLogicBomb = Boolean(enemy.logicBomb || opts.hadLogicBomb);
+    const raw =
+      CONFIG.ENEMY_RECRUIT_BASE_CHANCE +
+      (enemy.bugRate || 0) * CONFIG.ENEMY_RECRUIT_BUG_FACTOR +
+      (hasLogicBomb ? CONFIG.ENEMY_RECRUIT_LOGIC_BOMB_BONUS : 0);
+    return Math.min(CONFIG.ENEMY_RECRUIT_MAX_CHANCE, Number(raw.toFixed(4)));
+  }
+
+  /**
+   * 敵撃破時の乗っ取り加入抽選（バグ度と論理爆弾に応じて確率上昇）
    * 上限（MAX_ALLIES）未満のときのみ抽選し、加入した味方は次ターンから行動可能
    */
-  function tryRecruitDefeatedEnemy(state, enemy, randomFn) {
+  function tryRecruitDefeatedEnemy(state, enemy, randomFn, options) {
     if (!enemy || !enemy.defeated) {
       return null;
     }
     if (getLivingAllies(state).length >= CONFIG.MAX_ALLIES) {
       return null;
     }
-    if (randomFn() >= CONFIG.ENEMY_RECRUIT_CHANCE) {
+    const chance = getEnemyRecruitChance(enemy, options);
+    if (randomFn() >= chance) {
       return null;
     }
 
     state.recruitSeq += 1;
-    const maxHp = Math.min(140, Math.max(60, Math.round(enemy.maxHp * 1.25)));
+    const maxHp = Math.min(130, Math.max(60, Math.round(enemy.maxHp * 0.95)));
     const hp = Math.max(1, Math.round(maxHp * CONFIG.RECRUIT_HP_RATIO));
     const newAlly = {
       id: 'ally_rec_' + state.recruitSeq,
@@ -660,12 +681,15 @@
     };
 
     state.allies.push(newAlly);
+    const chancePct = Math.round(chance * 100);
     const text =
       '【味方加入！】撃破した [' +
       enemy.slot +
       ']' +
       enemy.name +
-      ' が戦線に投降・再起動しました！（' +
+      ' を同期乗っ取り（加入率 ' +
+      chancePct +
+      '%）！ （' +
       newAlly.code +
       ' / HP ' +
       newAlly.hp +
@@ -681,6 +705,7 @@
       allyId: newAlly.id,
       allyCode: newAlly.code,
       allyName: newAlly.name,
+      chance: chance,
       text: text
     };
   }
@@ -983,6 +1008,7 @@
           let recoilDamage = 0;
           let bombDamage = 0;
           let voidDefeatedNow = false;
+          let hadLogicBomb = false;
           const triggersRecoil = skill.unstable || randomFn() < CONFIG.VOID_RECOIL_CHANCE;
 
           if (triggersRecoil) {
@@ -995,6 +1021,7 @@
           }
 
           if (enemy.logicBomb && !enemy.defeated) {
+            hadLogicBomb = true;
             enemy.logicBomb = false;
             const bombRes = applyDamageToEnemy(enemy, CONFIG.LOGIC_BOMB_DAMAGE, true);
             bombDamage = bombRes.totalDamage;
@@ -1027,7 +1054,8 @@
           });
 
           if (voidDefeatedNow) {
-            const recruited = tryRecruitDefeatedEnemy(state, enemy, randomFn);
+            // 論理爆弾消費直後でも乗っ取り率+15%ボーナスを引き継ぐ
+            const recruited = tryRecruitDefeatedEnemy(state, enemy, randomFn, { hadLogicBomb: hadLogicBomb });
             if (recruited) {
               events.push({
                 type: 'enemy_recruited',
@@ -1048,7 +1076,9 @@
 
           let bombDamage = 0;
           let selfBombDefeatedNow = false;
+          let hadLogicBomb = false;
           if (enemy.logicBomb && !enemy.defeated) {
+            hadLogicBomb = true;
             enemy.logicBomb = false;
             const bombRes = applyDamageToEnemy(enemy, CONFIG.LOGIC_BOMB_DAMAGE, true);
             bombDamage = bombRes.totalDamage;
@@ -1087,7 +1117,8 @@
           });
 
           if (misfireRes.defeatedNow) {
-            const recMisfire = tryRecruitDefeatedEnemy(state, misfireTarget, randomFn);
+            const misfireOpts = misfireTarget.id === enemy.id ? { hadLogicBomb: hadLogicBomb } : undefined;
+            const recMisfire = tryRecruitDefeatedEnemy(state, misfireTarget, randomFn, misfireOpts);
             if (recMisfire) {
               events.push({
                 type: 'enemy_recruited',
@@ -1100,7 +1131,7 @@
             }
           }
           if (selfBombDefeatedNow && misfireTarget.id !== enemy.id) {
-            const recSelf = tryRecruitDefeatedEnemy(state, enemy, randomFn);
+            const recSelf = tryRecruitDefeatedEnemy(state, enemy, randomFn, { hadLogicBomb: hadLogicBomb });
             if (recSelf) {
               events.push({
                 type: 'enemy_recruited',
@@ -1349,6 +1380,7 @@
     uninstallEgo: uninstallEgo,
     completeVictory: completeVictory,
     proceedToNextWave: proceedToNextWave,
+    getEnemyRecruitChance: getEnemyRecruitChance,
     getLivingAllies: getLivingAllies,
     getLivingEnemies: getLivingEnemies
   };

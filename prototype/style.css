@@ -427,6 +427,21 @@ body {
   color: #e0f2fe;
 }
 
+.tag-sync-boost {
+  background: rgba(140, 255, 255, 0.16);
+  border-color: #8cffff;
+  color: #8cffff;
+}
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 /* --- ゲージ類 --- */
 .bars-row {
   display: grid;
@@ -591,6 +606,9 @@ body {
 
 /* --- アクションバー --- */
 #action-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -598,6 +616,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
 .action-meta {
@@ -656,15 +675,55 @@ body {
   font-size: 13px;
 }
 
-/* --- 戦闘ログ --- */
+/* --- 戦闘ログ（折りたたみ） --- */
 #log-panel {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.log-toggle-header {
+  width: 100%;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 7px 10px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  font-size: 12px;
+}
+
+.log-toggle-header:hover {
+  border-color: var(--accent);
+}
+
+.log-toggle-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.log-latest-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 11px;
+  text-align: right;
 }
 
 .battle-log {

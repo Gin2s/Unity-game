@@ -51,6 +51,10 @@
       statusBanner: doc.getElementById('status-banner'),
       itemButtons: doc.getElementById('item-buttons'),
       executeBtn: doc.getElementById('execute-btn'),
+      logToggleBtn: doc.getElementById('log-toggle-btn'),
+      logToggleIcon: doc.getElementById('log-toggle-icon'),
+      logCountBadge: doc.getElementById('log-count-badge'),
+      logLatestPreview: doc.getElementById('log-latest-preview'),
       battleLog: doc.getElementById('battle-log'),
       draftModal: doc.getElementById('draft-modal'),
       draftAllyPreview: doc.getElementById('draft-ally-preview'),
@@ -82,6 +86,7 @@
     let selectedAllyId = null;
     let instantMode = false;
     let isBusy = false;
+    let isLogOpen = false;
     let flowOverride = null;
     let statusMessage = '';
     let activeFlashes = {};
@@ -343,9 +348,9 @@
       let emptySlotsHtml = '';
       for (let i = 0; i < emptyCount; i += 1) {
         emptySlotsHtml +=
-          '<div class="empty-slot-card">[空き枠] 敵を撃破すると ' +
-          Math.round(data.CONFIG.ENEMY_RECRUIT_CHANCE * 100) +
-          '% の確率で味方として加入します（最大' + data.CONFIG.MAX_ALLIES + '体）</div>';
+          '<div class="empty-slot-card">[空き枠] 敵撃破で乗っ取り加入（ハックでバグ度・論理爆弾を盛ると確率UP／最大' +
+          data.CONFIG.MAX_ALLIES +
+          '体）</div>';
       }
 
       els.alliesList.innerHTML = allyCardsHtml + emptySlotsHtml;
@@ -391,6 +396,11 @@
             .join(' / ');
 
           const spriteHtml = renderSpriteFrame(enemy.iconPath, enemy.name, false);
+          const syncPct = Math.round(engine.getEnemyRecruitChance(enemy) * 100);
+          const isSyncBoosted = !enemy.defeated && (enemy.bugRate > enemy.baseBugRate || enemy.logicBomb);
+          const syncBadge = isSyncBoosted
+            ? '<span class="status-tag tag-sync-boost">▲ハック同期中</span>'
+            : '';
 
           return (
             '<article class="' + cardClasses + '" data-enemy-id="' + escapeHtml(enemy.id) + '">' +
@@ -414,10 +424,13 @@
                     '<div class="bar-track"><div class="bar-fill-bug" style="width:' + enemy.bugRate + '%"></div></div>' +
                     '<span class="stat-text bug-text">バグ誤爆率 ' + enemy.bugRate + '%</span>' +
                   '</div>' +
+                  '<div class="sync-row">' +
+                    '<span>乗っ取り加入率: <strong>' + syncPct + '%</strong> ' + syncBadge + '</span>' +
+                    '<span>標的: 完全ランダム</span>' +
+                  '</div>' +
                   '<div class="enemy-skills-preview">ランダム行動技: ' + skillsPreview + '</div>' +
                   '<div class="enemy-meta-row">' +
                     '<span>回収可能自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
-                    '<span>標的: 完全ランダム (生存味方均等)</span>' +
                   '</div>' +
                 '</div>' +
               '</div>' +
@@ -471,7 +484,21 @@
     }
 
     function renderBattleLog() {
-      els.battleLog.innerHTML = state.logs
+      const logs = state.logs;
+      els.logCountBadge.textContent = '(' + logs.length + '件)';
+
+      if (logs.length > 0) {
+        const latest = logs[logs.length - 1];
+        els.logLatestPreview.textContent = '[S' + latest.wave + '-T' + latest.turn + '] ' + latest.text;
+      } else {
+        els.logLatestPreview.textContent = '-';
+      }
+
+      els.logToggleIcon.textContent = isLogOpen ? '▼' : '▶';
+      els.logToggleBtn.setAttribute('aria-expanded', String(isLogOpen));
+      els.battleLog.classList.toggle('hidden', !isLogOpen);
+
+      els.battleLog.innerHTML = logs
         .map(function (entry) {
           return (
             '<div class="log-entry log-' + escapeHtml(entry.kind) + '">' +
@@ -481,7 +508,10 @@
           );
         })
         .join('');
-      els.battleLog.scrollTop = els.battleLog.scrollHeight;
+
+      if (isLogOpen) {
+        els.battleLog.scrollTop = els.battleLog.scrollHeight;
+      }
     }
 
     function renderSalvageModal() {
@@ -1035,6 +1065,11 @@
       });
       els.rulesCloseBtn.addEventListener('click', function () {
         els.rulesModal.classList.add('hidden');
+      });
+
+      els.logToggleBtn.addEventListener('click', function () {
+        isLogOpen = !isLogOpen;
+        renderBattleLog();
       });
     }
 

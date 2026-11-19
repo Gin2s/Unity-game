@@ -14,8 +14,11 @@
     MAX_EGOS_PER_ALLY: 5,
     DRAFT_OFFER_COUNT: 6,
     DRAFT_PICK_COUNT: 3,
-    ENEMY_RECRUIT_CHANCE: 0.25,
-    RECRUIT_HP_RATIO: 0.75,
+    ENEMY_RECRUIT_BASE_CHANCE: 0.12,
+    ENEMY_RECRUIT_BUG_FACTOR: 0.004,
+    ENEMY_RECRUIT_LOGIC_BOMB_BONUS: 0.15,
+    ENEMY_RECRUIT_MAX_CHANCE: 0.7,
+    RECRUIT_HP_RATIO: 0.7,
     RECRUIT_INITIAL_SHIELD: 10,
     OVERCLOCK_POWER_MULTIPLIER: 1.35,
     AMP_POWER_MULTIPLIER: 1.6,
@@ -25,12 +28,15 @@
     GLITCH_VOID_RATIO: 0.65,
     VOID_RECOIL_CHANCE: 0.7,
     LOGIC_BOMB_DAMAGE: 22,
-    BETWEEN_WAVE_HEAL_RATIO: 0.2,
+    BETWEEN_WAVE_HEAL_RATIO: 0.15,
     MAX_SHIELD: 50,
     MIN_BUG_RATE: 15,
     MAX_BUG_RATE: 85,
     BOSS_WAVE: 4
   };
+
+  // 初期ドラフトで序盤から出るとバランスが崩壊する後半・ボス級自我は除外する
+  const DRAFT_EXCLUDED_EGO_IDS = ['ego_ark_zero', 'ego_executioner', 'ego_sentinel', 'ego_mirror'];
 
   // アイテム定義（プレイヤー・フェーズで任意に使用可能）
   const ITEMS = {
@@ -38,7 +44,7 @@
       id: 'overclock',
       name: 'リミッター解除セル',
       shortName: '解除セル',
-      initialCount: 3,
+      initialCount: 2,
       waveReward: 1,
       description: '対象機体のリミッターを解除し、搭載自我の中から好きな★大技を確定発動＋威力1.35倍にする。'
     },
@@ -55,7 +61,7 @@
       name: '出力ブースター',
       shortName: 'ブースター',
       initialCount: 2,
-      waveReward: 1,
+      waveReward: 0,
       description: '対象機体の今ターンの技の威力・回復・シールド・ハック出力を1.6倍に増幅する。'
     },
     heal: {
@@ -902,7 +908,7 @@
       code: 'ARK-01',
       name: 'ヴァンガード',
       roleLabel: '初期機体 / 汎用フレーム',
-      maxHp: 120,
+      maxHp: 105,
       iconPath: 'visual/2.png',
       flipIcon: false,
       egoIds: []
@@ -914,157 +920,157 @@
     rust_drone: {
       templateId: 'rust_drone',
       name: '旧式暴走ドローン',
-      hp: 34,
-      baseBugRate: 30,
+      hp: 52,
+      baseBugRate: 24,
       salvageEgoId: 'ego_berserker',
       iconPath: 'visual/enemies/rust_drone.png',
       skills: [
-        { id: 'rd_1', name: '錆びた回転刃', power: 10, recoilPower: 10, shield: 0, unstable: false },
-        { id: 'rd_2', name: '無差別タックル', power: 14, recoilPower: 14, shield: 0, unstable: true },
-        { id: 'rd_3', name: '破損サーボ連撃', power: 9, recoilPower: 8, shield: 0, unstable: false }
+        { id: 'rd_1', name: '錆びた回転刃', power: 14, recoilPower: 10, shield: 0, unstable: false },
+        { id: 'rd_2', name: '無差別タックル', power: 19, recoilPower: 14, shield: 0, unstable: true },
+        { id: 'rd_3', name: '破損サーボ連撃', power: 12, recoilPower: 9, shield: 0, unstable: false }
       ]
     },
     jammer_bit: {
       templateId: 'jammer_bit',
       name: 'ノイズ・ジャマー',
-      hp: 30,
-      baseBugRate: 38,
+      hp: 46,
+      baseBugRate: 30,
       salvageEgoId: 'ego_scrambler',
       iconPath: 'visual/enemies/jammer_bit.png',
       skills: [
-        { id: 'jb_1', name: 'スパーク照射', power: 8, recoilPower: 10, shield: 0, unstable: false },
-        { id: 'jb_2', name: '高圧ジャミング波', power: 12, recoilPower: 12, shield: 4, unstable: true },
-        { id: 'jb_3', name: '不規則レーザー', power: 10, recoilPower: 10, shield: 0, unstable: false }
+        { id: 'jb_1', name: 'スパーク照射', power: 12, recoilPower: 9, shield: 0, unstable: false },
+        { id: 'jb_2', name: '高圧ジャミング波', power: 16, recoilPower: 12, shield: 6, unstable: true },
+        { id: 'jb_3', name: '不規則レーザー', power: 14, recoilPower: 10, shield: 0, unstable: false }
       ]
     },
     scrap_turret: {
       templateId: 'scrap_turret',
       name: '廃棄防衛タレット',
-      hp: 42,
-      baseBugRate: 24,
+      hp: 64,
+      baseBugRate: 20,
       salvageEgoId: 'ego_fortress',
       iconPath: 'visual/enemies/scrap_turret.png',
       skills: [
-        { id: 'st_1', name: '重機関砲掃射', power: 11, recoilPower: 12, shield: 0, unstable: false },
-        { id: 'st_2', name: '装甲展開＆砲撃', power: 8, recoilPower: 8, shield: 10, unstable: false },
-        { id: 'st_3', name: '過加熱徹甲弾', power: 15, recoilPower: 16, shield: 0, unstable: true }
+        { id: 'st_1', name: '重機関砲掃射', power: 15, recoilPower: 11, shield: 0, unstable: false },
+        { id: 'st_2', name: '装甲展開＆砲撃', power: 12, recoilPower: 9, shield: 14, unstable: false },
+        { id: 'st_3', name: '過加熱徹甲弾', power: 21, recoilPower: 16, shield: 0, unstable: true }
       ]
     },
     glitch_sniper: {
       templateId: 'glitch_sniper',
       name: '欠陥スナイパー',
-      hp: 46,
-      baseBugRate: 34,
+      hp: 68,
+      baseBugRate: 26,
       salvageEgoId: 'ego_sniper',
       iconPath: 'visual/enemies/glitch_sniper.png',
       skills: [
-        { id: 'gs_1', name: '精密ライフル', power: 14, recoilPower: 14, shield: 0, unstable: false },
-        { id: 'gs_2', name: '暴発レールガン', power: 20, recoilPower: 20, shield: 0, unstable: true },
-        { id: 'gs_3', name: '跳弾ショット', power: 12, recoilPower: 10, shield: 0, unstable: false }
+        { id: 'gs_1', name: '精密ライフル', power: 20, recoilPower: 13, shield: 0, unstable: false },
+        { id: 'gs_2', name: '暴発レールガン', power: 28, recoilPower: 19, shield: 0, unstable: true },
+        { id: 'gs_3', name: '跳弾ショット', power: 17, recoilPower: 11, shield: 0, unstable: false }
       ]
     },
     logic_bomber: {
       templateId: 'logic_bomber',
       name: '暴走ボマー',
-      hp: 48,
-      baseBugRate: 42,
+      hp: 72,
+      baseBugRate: 34,
       salvageEgoId: 'ego_bomber',
       iconPath: 'visual/enemies/logic_bomber.png',
       skills: [
-        { id: 'lb_1', name: '不安定ミサイル', power: 14, recoilPower: 16, shield: 0, unstable: true },
-        { id: 'lb_2', name: '焼夷クラスター', power: 12, recoilPower: 12, shield: 0, unstable: false },
-        { id: 'lb_3', name: '自爆突撃シークエンス', power: 19, recoilPower: 22, shield: 0, unstable: true }
+        { id: 'lb_1', name: '不安定ミサイル', power: 19, recoilPower: 15, shield: 0, unstable: true },
+        { id: 'lb_2', name: '焼夷クラスター', power: 16, recoilPower: 12, shield: 0, unstable: false },
+        { id: 'lb_3', name: '自爆突撃シークエンス', power: 26, recoilPower: 21, shield: 0, unstable: true }
       ]
     },
     mend_spider: {
       templateId: 'mend_spider',
       name: '保守スパイダー',
-      hp: 54,
-      baseBugRate: 26,
+      hp: 82,
+      baseBugRate: 22,
       salvageEgoId: 'ego_leech',
       iconPath: 'visual/enemies/mend_spider.png',
       skills: [
-        { id: 'ms_1', name: '溶断アーム', power: 12, recoilPower: 10, shield: 0, unstable: false },
-        { id: 'ms_2', name: '緊急バリア＆酸弾', power: 10, recoilPower: 10, shield: 10, unstable: false },
-        { id: 'ms_3', name: '過剰放電ショック', power: 16, recoilPower: 16, shield: 0, unstable: true }
+        { id: 'ms_1', name: '溶断アーム', power: 17, recoilPower: 11, shield: 0, unstable: false },
+        { id: 'ms_2', name: '緊急バリア＆酸弾', power: 14, recoilPower: 10, shield: 14, unstable: false },
+        { id: 'ms_3', name: '過剰放電ショック', power: 22, recoilPower: 16, shield: 0, unstable: true }
       ]
     },
     virus_hound: {
       templateId: 'virus_hound',
       name: 'ウイルス・ハウンド',
-      hp: 64,
-      baseBugRate: 32,
+      hp: 94,
+      baseBugRate: 26,
       salvageEgoId: 'ego_corruptor',
       iconPath: 'visual/enemies/virus_hound.png',
       skills: [
-        { id: 'vh_1', name: '牙撃コマンド', power: 16, recoilPower: 14, shield: 0, unstable: false },
-        { id: 'vh_2', name: '腐食バイト', power: 19, recoilPower: 17, shield: 0, unstable: true },
-        { id: 'vh_3', name: '狂乱突進', power: 15, recoilPower: 14, shield: 0, unstable: false }
+        { id: 'vh_1', name: '牙撃コマンド', power: 22, recoilPower: 14, shield: 0, unstable: false },
+        { id: 'vh_2', name: '腐食バイト', power: 26, recoilPower: 17, shield: 0, unstable: true },
+        { id: 'vh_3', name: '狂乱突進', power: 20, recoilPower: 13, shield: 0, unstable: false }
       ]
     },
     overload_core: {
       templateId: 'overload_core',
       name: '過負荷コア',
-      hp: 60,
-      baseBugRate: 45,
+      hp: 88,
+      baseBugRate: 35,
       salvageEgoId: 'ego_spark',
       iconPath: 'visual/enemies/overload_core.png',
       skills: [
-        { id: 'oc_1', name: 'アーク放電', power: 15, recoilPower: 16, shield: 0, unstable: false },
-        { id: 'oc_2', name: '磁気嵐バースト', power: 22, recoilPower: 22, shield: 0, unstable: true },
-        { id: 'oc_3', name: 'コア・スパーク', power: 18, recoilPower: 20, shield: 8, unstable: true }
+        { id: 'oc_1', name: 'アーク放電', power: 21, recoilPower: 16, shield: 0, unstable: false },
+        { id: 'oc_2', name: '磁気嵐バースト', power: 30, recoilPower: 22, shield: 0, unstable: true },
+        { id: 'oc_3', name: 'コア・スパーク', power: 24, recoilPower: 18, shield: 10, unstable: true }
       ]
     },
     hunter_mech: {
       templateId: 'hunter_mech',
       name: '重機動ハンター',
-      hp: 76,
-      baseBugRate: 22,
+      hp: 112,
+      baseBugRate: 18,
       salvageEgoId: 'ego_executioner',
       iconPath: 'visual/enemies/hunter_mech.png',
       skills: [
-        { id: 'hm_1', name: '処刑ブレード', power: 18, recoilPower: 15, shield: 0, unstable: false },
-        { id: 'hm_2', name: 'パイルバンカー', power: 24, recoilPower: 20, shield: 0, unstable: true },
-        { id: 'hm_3', name: '制圧キャノン', power: 16, recoilPower: 14, shield: 10, unstable: false }
+        { id: 'hm_1', name: '処刑ブレード', power: 25, recoilPower: 15, shield: 0, unstable: false },
+        { id: 'hm_2', name: 'パイルバンカー', power: 32, recoilPower: 20, shield: 0, unstable: true },
+        { id: 'hm_3', name: '制圧キャノン', power: 22, recoilPower: 14, shield: 14, unstable: false }
       ]
     },
     mirage_phantom: {
       templateId: 'mirage_phantom',
       name: 'ミラージュ機体',
-      hp: 68,
-      baseBugRate: 36,
+      hp: 98,
+      baseBugRate: 28,
       salvageEgoId: 'ego_mirror',
       iconPath: 'visual/enemies/mirage_phantom.png',
       skills: [
-        { id: 'mp_1', name: '位相ブレード', power: 17, recoilPower: 16, shield: 0, unstable: false },
-        { id: 'mp_2', name: '虚像強襲', power: 21, recoilPower: 20, shield: 0, unstable: true },
-        { id: 'mp_3', name: '光学フラッシュ砲', power: 15, recoilPower: 14, shield: 10, unstable: false }
+        { id: 'mp_1', name: '位相ブレード', power: 23, recoilPower: 15, shield: 0, unstable: false },
+        { id: 'mp_2', name: '虚像強襲', power: 28, recoilPower: 19, shield: 0, unstable: true },
+        { id: 'mp_3', name: '光学フラッシュ砲', power: 20, recoilPower: 13, shield: 12, unstable: false }
       ]
     },
     aegis_sentinel: {
       templateId: 'aegis_sentinel',
       name: '中枢護衛センチネル',
-      hp: 78,
-      baseBugRate: 20,
+      hp: 116,
+      baseBugRate: 16,
       salvageEgoId: 'ego_sentinel',
       iconPath: 'visual/enemies/aegis_sentinel.png',
       skills: [
-        { id: 'as_1', name: '防衛シールド展開撃', power: 14, recoilPower: 12, shield: 14, unstable: false },
-        { id: 'as_2', name: '制裁ビーム', power: 20, recoilPower: 16, shield: 0, unstable: false },
-        { id: 'as_3', name: '過負荷ランス', power: 24, recoilPower: 22, shield: 0, unstable: true }
+        { id: 'as_1', name: '防衛シールド展開撃', power: 20, recoilPower: 13, shield: 18, unstable: false },
+        { id: 'as_2', name: '制裁ビーム', power: 27, recoilPower: 16, shield: 0, unstable: false },
+        { id: 'as_3', name: '過負荷ランス', power: 32, recoilPower: 20, shield: 0, unstable: true }
       ]
     },
     ark_zero: {
       templateId: 'ark_zero',
       name: '【BOSS】アーク・ゼロ',
-      hp: 130,
-      baseBugRate: 28,
+      hp: 195,
+      baseBugRate: 22,
       salvageEgoId: 'ego_ark_zero',
       iconPath: 'visual/enemies/ark_zero.png',
       skills: [
-        { id: 'az_1', name: 'システム・パージ砲', power: 22, recoilPower: 20, shield: 0, unstable: false },
-        { id: 'az_2', name: '終末オーバークロック', power: 30, recoilPower: 28, shield: 0, unstable: true },
-        { id: 'az_3', name: '中枢防壁＆照射', power: 18, recoilPower: 16, shield: 16, unstable: false }
+        { id: 'az_1', name: 'システム・パージ砲', power: 30, recoilPower: 20, shield: 0, unstable: false },
+        { id: 'az_2', name: '終末オーバークロック', power: 40, recoilPower: 26, shield: 0, unstable: true },
+        { id: 'az_3', name: '中枢防壁＆照射', power: 25, recoilPower: 16, shield: 20, unstable: false }
       ]
     }
   };
@@ -1188,6 +1194,7 @@
 
   return {
     CONFIG: CONFIG,
+    DRAFT_EXCLUDED_EGO_IDS: DRAFT_EXCLUDED_EGO_IDS,
     ITEMS: ITEMS,
     EGOS: EGOS,
     INITIAL_ALLIES: INITIAL_ALLIES,

@@ -40,7 +40,19 @@
       <span class="flow-step" data-step="DEFEAT">敗北</span>
     </nav>
 
-    <!-- バトルフィールド：左に味方3機体、右に敵A・B・C -->
+    <!-- アクションバー：アイテム・オーバークロックとコマンド実行（上部固定配置） -->
+    <section id="action-bar">
+      <div class="action-meta">
+        <div id="selected-ally-banner" class="selected-banner">選択中: -</div>
+        <div id="status-banner" class="status-banner" aria-live="polite"></div>
+      </div>
+      <div class="action-controls">
+        <div id="item-buttons" class="item-buttons"></div>
+        <button id="execute-btn" class="btn btn-primary" type="button">▶ コマンド実行</button>
+      </div>
+    </section>
+
+    <!-- バトルフィールド：左に味方機体、右に敵A・B・C -->
     <main id="battlefield">
       <section id="allies-panel" class="column-panel">
         <div class="panel-header">
@@ -59,25 +71,17 @@
       </section>
     </main>
 
-    <!-- アクションバー：アイテム・オーバークロックとコマンド実行 -->
-    <section id="action-bar">
-      <div class="action-meta">
-        <div id="selected-ally-banner" class="selected-banner">選択中: -</div>
-        <div id="status-banner" class="status-banner" aria-live="polite"></div>
-      </div>
-      <div class="action-controls">
-        <div id="item-buttons" class="item-buttons"></div>
-        <button id="execute-btn" class="btn btn-primary" type="button">▶ コマンド実行</button>
-      </div>
-    </section>
-
-    <!-- 戦闘ログ -->
+    <!-- 戦闘ログ（クリックで折りたたみ開閉） -->
     <section id="log-panel">
-      <div class="panel-header">
-        <h2>BATTLE LOG // 戦闘ログ</h2>
-        <span class="panel-hint">ドロー・オーバークロック・ランダム標的・バグ自滅・永久ロストを記録</span>
-      </div>
-      <div id="battle-log" class="battle-log"></div>
+      <button id="log-toggle-btn" class="log-toggle-header" type="button" aria-expanded="false">
+        <span class="log-toggle-left">
+          <span id="log-toggle-icon">▶</span>
+          <strong>BATTLE LOG // 戦闘ログ</strong>
+          <span id="log-count-badge" class="panel-hint">(0件)</span>
+        </span>
+        <span id="log-latest-preview" class="log-latest-preview">-</span>
+      </button>
+      <div id="battle-log" class="battle-log hidden"></div>
     </section>
 
     <!-- 初期手札ドラフトモーダル -->
@@ -171,7 +175,7 @@
             <li><strong>2. アイテム・オーバークロック:</strong> リミッター解除セルを使うと、搭載自我の中から好きな「本来の実力（★大技）」を確定装填＋威力1.35倍にできます。再ドロー・出力ブースター・修復ゲルも使用可能。</li>
             <li><strong>3. ターゲット選択 &amp; 実行:</strong> 味方ごとに敵A・B・C（支援技は味方）を選択して「コマンド実行」。敵を全滅させると敵フェーズを飛ばして自我回収へ進みます。</li>
             <li><strong>4. エネミー・フェーズ（バグ＆ランダム）:</strong> 敵は誰を狙うか・何の技を使うかが完全ランダムです。味方1点集中で危険に陥ることも、バグ度に応じて敵が「何もない空間」を殴って反動自滅・誤射することもあります。</li>
-            <li><strong>5. 敵の味方化 &amp; 永久ロスト:</strong> 敵を撃破すると 25% の低確率で味方として加入します（最大 3 体まで、次ターンから行動）。逆に味方の HP が 0 になると<strong>機体と搭載自我すべてが永久ロスト</strong>します。</li>
+            <li><strong>5. ハッキング連動・乗っ取り同期 &amp; 永久ロスト:</strong> 敵を撃破すると味方として加入します（基本12%＋バグ度10%ごとに+4%＋論理爆弾で+15%、上限70%、最大3体まで）。逆に味方の HP が 0 になると<strong>機体と搭載自我すべてが永久ロスト</strong>します。</li>
           </ul>
         </div>
       </div>

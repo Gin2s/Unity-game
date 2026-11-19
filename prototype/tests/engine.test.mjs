@@ -76,6 +76,7 @@ test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・
   assert.equal(state.turn, 1);
   assert.equal(state.allies.length, 1);
   assert.equal(state.allies[0].code, 'ARK-01');
+  assert.equal(state.allies[0].maxHp, 105);
   assert.equal(state.allies[0].iconPath, 'visual/2.png');
   assert.equal(state.allies[0].egos.length, 0);
   assert.equal(state.enemies.length, 3);
@@ -84,18 +85,21 @@ test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・
     ['A', 'B', 'C']
   );
 
-  // 候補6件の重複なし＆最低保証ロール確認（attack>=2, hack>=1, support>=1）
+  // 候補6件の重複なし＆除外自我なし＆最低保証ロール確認（attack>=2, hack>=1, support>=1）
   assert.equal(state.draftPool.length, ArkData.CONFIG.DRAFT_OFFER_COUNT);
+  const excludedSet = new Set(ArkData.DRAFT_EXCLUDED_EGO_IDS);
+  assert.equal(state.draftPool.some((e) => excludedSet.has(e.id)), false);
   const ids = new Set(state.draftPool.map((e) => e.id));
   assert.equal(ids.size, 6);
   assert.ok(state.draftPool.filter((e) => e.role === 'attack').length >= 2);
   assert.ok(state.draftPool.filter((e) => e.role === 'hack').length >= 1);
   assert.ok(state.draftPool.filter((e) => e.role === 'support').length >= 1);
 
-  // 再抽選が成功する
+  // 再抽選が成功する（除外自我も入らない）
   const rerollRes = ArkEngine.rerollStarterDraft(state, createSeqRng([0.7], 0.6));
   assert.equal(rerollRes.ok, true);
   assert.equal(state.draftPool.length, 6);
+  assert.equal(state.draftPool.some((e) => excludedSet.has(e.id)), false);
 
   // 不正な枚数・重複・範囲外は拒否される
   assert.equal(ArkEngine.confirmStarterDraft(state, [0, 1]).ok, false);
@@ -248,8 +252,21 @@ test('5. プレイヤー・フェーズで敵を全滅させたら敵フェー�
   assert.equal(enemySkip.ok, false);
 });
 
-test('6. 敵撃破時の低確率味方加入（25%判定・左右反転/アイコン/初期自我・上限3体・バグ自滅加入・次ターン行動）', () => {
-  // 6-A: rng < 0.25 で加入、rng >= 0.25 で非加入、最大3体上限遵守
+test('6. ハッキング連動・乗っ取り同期（バグ度/論理爆弾による加入率上昇・上限・左右反転・自滅撃破加入）', () => {
+  // 6-0: getEnemyRecruitChance の計算検証（基本 + バグ度 + 論理爆弾ボーナス + 上限70%）
+  {
+    const dummy = { bugRate: 24, logicBomb: false };
+    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(dummy) - 0.216) < 0.0001);
+
+    dummy.bugRate = 60;
+    dummy.logicBomb = true;
+    assert.ok(Math.abs(ArkEngine.getEnemyRecruitChance(dummy) - 0.51) < 0.0001);
+
+    dummy.bugRate = 200;
+    assert.equal(ArkEngine.getEnemyRecruitChance(dummy), ArkData.CONFIG.ENEMY_RECRUIT_MAX_CHANCE);
+  }
+
+  // 6-A: rng < chance で加入、rng >= chance で非加入、最大3体上限遵守
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
     state.allies[0].turnAction.skill = ArkData.EGOS.glitch_frag.ultimateSkill; // 敵全体34ダメ
@@ -257,9 +274,9 @@ test('6. 敵撃破時の低確率味方加入（25%判定・左右反転/アイ�
       e.hp = 10;
     });
 
-    // enemyA: 0.10 (< 0.25 -> 加入 -> 2体目)
-    // enemyB: 0.50 (>= 0.25 -> 非加入)
-    // enemyC: 0.05 (< 0.25 -> 加入 -> 3体目)
+    // enemyA: chance ~21.6% -> 0.10 で加入(2体目)
+    // enemyB: chance ~24.0% -> 0.50 で非加入
+    // enemyC: chance ~20.0% -> 0.05 で加入(3体目)
     const res = ArkEngine.executePlayerPhase(state, createSeqRng([0.1, 0.5, 0.05], 0.9));
     assert.equal(res.ok, true);
     assert.equal(state.allies.length, 3);
@@ -275,7 +292,7 @@ test('6. 敵撃破時の低確率味方加入（25%判定・左右反転/アイ�
 
     // すでに生存味方3体の状態で次の敵を倒しても MAX_ALLIES=3 を超えて加入しない
     ArkEngine.proceedToNextWave(state, createSeqRng([0.0, 0.9], 0.9));
-    assert.ok(state.allies[1].turnAction); // 次ウェーブ/次ターンからはドローして行動可能
+    assert.ok(state.allies[1].turnAction);
     assert.ok(state.allies[2].turnAction);
 
     state.enemies[0].hp = 5;
@@ -285,17 +302,18 @@ test('6. 敵撃破時の低確率味方加入（25%判定・左右反転/アイ�
     assert.equal(state.allies.length, 3);
   }
 
-  // 6-B: バグ空振り反動自滅でも低確率加入抽選が動き、加入した味方は次ターンからドローする
+  // 6-B: 論理爆弾起爆を伴うバグ自滅撃破時に +15% ボーナスが乗って加入し、次ターンからドローする
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
     state.phase = 'ENEMY';
     state.enemies[0].bugRate = 100;
-    state.enemies[0].hp = 5; // 空振り反動で自滅
+    state.enemies[0].logicBomb = true;
+    state.enemies[0].hp = 25; // 反動10では生存→論理爆弾22で撃破
 
-    // enemyA: skill(0.0), bug(0.0), void(0.1), recoil(0.1), recruit(0.1 < 0.25 -> 加入！)
-    // enemyB, C: bug不発にして味方へ軽く攻撃
+    // chance = 0.12 + 100*0.004 + 0.15 = 0.67 (ボーナスなしなら0.52)
+    // recruit rng=0.60 を使い、論理爆弾ボーナス(+15%)が乗っている場合のみ加入成功する境界で確認
     const rng = createSeqRng([
-      0.0, 0.0, 0.1, 0.1, 0.1,
+      0.0, 0.0, 0.1, 0.1, 0.6,
       0.0, 0.99, 0.0,
       0.0, 0.99, 0.0
     ], 0.9);
@@ -304,7 +322,6 @@ test('6. 敵撃破時の低確率味方加入（25%判定・左右反転/アイ�
     assert.equal(state.phase, 'PLAYER');
     assert.equal(state.allies.length, 2);
     assert.ok(res.events.some((e) => e.type === 'enemy_recruited'));
-    // 次ターン（PLAYER）に入っているので加入した味方もすでにドロー済み
     assert.ok(state.allies[1].turnAction);
   }
 });
@@ -525,6 +542,9 @@ test('11. 静的整合性チェック：HTML/UI の ID 一致と全ドットア�
   const uiIds = [...uiJs.matchAll(/getElementById\('([^']+)'\)/g)].map((m) => m[1]);
 
   assert.ok(uiIds.length > 0);
+  ['log-toggle-btn', 'log-toggle-icon', 'log-count-badge', 'log-latest-preview'].forEach((id) => {
+    assert.equal(uiIds.includes(id), true, `ui.js に ${id} の参照がありません`);
+  });
   uiIds.forEach((id) => {
     assert.equal(htmlIds.has(id), true, `index.html に id="${id}" が存在しません`);
   });
