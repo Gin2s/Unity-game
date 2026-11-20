@@ -771,12 +771,12 @@ test('12. 静的整合性チェック：HTML/UI の ID 一致・details ガー�
   // 搭載自我 <details> のクリックバブリング抑止ガードが存在する
   assert.equal(uiJs.includes("e.target.closest('details')"), true);
 
-  // 初期味方1体と全15種敵（通常11+固有ボス4）の iconPath が実在し、有効な RGBA 透過 PNG (colorType === 6) であることを検証
+  // 初期味方1体と全23種敵（通常19+固有ボス4）の iconPath が実在し、有効な RGBA 透過 PNG (colorType === 6) であることを検証
   const iconPaths = [
     ...ArkData.INITIAL_ALLIES.map((a) => a.iconPath),
     ...Object.values(ArkData.ENEMY_TEMPLATES).map((e) => e.iconPath)
   ];
-  assert.equal(iconPaths.length, 16);
+  assert.equal(iconPaths.length, 24);
 
   iconPaths.forEach((relPath) => {
     const absPath = path.join(protoRoot, relPath);
@@ -1152,5 +1152,100 @@ test('15. 回復・支援スキルのHP+シールド最小自動照準（動的�
     '.is-preview-target'
   ].forEach((token) => {
     assert.equal(styleCss.includes(token), true, `style.css に ${token} が含まれていません`);
+  });
+});
+
+test('16. ロスト残骸の下部配置ソート（新規加入後も残骸が下）＆後半セクター敵バリエーション段階拡大', () => {
+  // 16-A: 味方が破壊された後に新規乗っ取り加入しても getDisplayOrderedAllies が残骸を末尾に並べる
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ark01 = state.allies[0];
+    const sub01 = pushTestAlly(state, 'SUB-01', '生存護衛機', 80, ['vanguard_blade']);
+    state.recruitSeq = 1;
+
+    state.phase = 'ENEMY';
+    ark01.hp = 1;
+    state.enemies.forEach((e) => {
+      e.bugRate = 0;
+    });
+    // enemy[0] が ark01 (index 0) を撃破し、残り敵は sub01 (index 0 in living) を攻撃して生存させる
+    const enemyRes = ArkEngine.executeEnemyPhase(
+      state,
+      createSeqRng([0.0, 0.99, 0.0, 0.0, 0.99, 0.0, 0.0, 0.99, 0.0], 0.9)
+    );
+    assert.equal(enemyRes.ok, true);
+    assert.equal(ark01.lost, true);
+    assert.equal(ark01.lostWave, state.wave);
+    assert.equal(ark01.lostEncounter, state.encounter);
+
+    // その後の戦闘で SUB-02 を新規乗っ取り加入させる
+    state.phase = 'PLAYER';
+    state.enemies[0].hp = 5;
+    state.enemies[0].shield = 0;
+    sub01.turnAction = {
+      egoIndex: 0,
+      egoId: 'vanguard_blade',
+      egoName: '剣聖プロトコル',
+      skill: Object.assign({}, ArkData.EGOS.vanguard_blade.normalSkill),
+      isUltimate: false,
+      isEmptySlot: false,
+      drawnOptions: [],
+      selectedOptionIndex: 0,
+      overclocked: false,
+      emergencyOverclocked: false,
+      ampCount: 0,
+      powerMultiplier: 1,
+      targetId: state.enemies[0].id,
+      manualTarget: false
+    };
+    const pRes = ArkEngine.executePlayerPhase(state, createSeqRng([0.01, 0.9], 0.9));
+    assert.equal(pRes.ok, true);
+    assert.equal(state.allies.length, 3);
+
+    // 配列順自体は Test 8 互換のため壊さず、表示順だけ生存先頭・残骸末尾になる
+    assert.equal(state.allies[0].id, ark01.id);
+    assert.deepEqual(
+      ArkEngine.getDisplayOrderedAllies(state).map((a) => a.code),
+      ['SUB-01', 'SUB-02', 'ARK-01']
+    );
+  }
+
+  // 16-B: 敵テンプレート全23種（通常19+ボス4）と紐づく回収自我・ドロップパーツの整合性確認
+  {
+    const templates = Object.values(ArkData.ENEMY_TEMPLATES);
+    assert.equal(templates.length, 23);
+    templates.forEach((tpl) => {
+      assert.ok(ArkData.EGOS[tpl.salvageEgoId], `不明な回収自我: ${tpl.salvageEgoId}`);
+      assert.ok(ArkData.PARTS[tpl.dropPartId], `不明なドロップパーツ: ${tpl.dropPartId}`);
+      assert.equal(tpl.skills.length, 3, `${tpl.templateId} のスキル数が3ではありません`);
+    });
+  }
+
+  // 16-C: セクター進行で出現敵バリエーションが 4 -> 7 -> 11 -> 15 -> 19 と段階拡大し、3敵が被らない
+  {
+    const poolCounts = [1, 2, 3, 4, 5].map((w) => ArkData.getWaveEnemyPool(w).length);
+    assert.deepEqual(poolCounts, [4, 7, 11, 15, 19]);
+
+    for (let w = 1; w <= 5; w += 1) {
+      const wave = ArkData.createWaveEnemies(w, createSeqRng([0.2, 0.5, 0.8], 0.4), {
+        encounter: 2,
+        isBossEncounter: false
+      });
+      const tplIds = wave.enemies.map((e) => e.templateId);
+      assert.equal(tplIds.length, 3);
+      assert.equal(new Set(tplIds).size, 3, `Wave ${w} で敵種類が重複しました: ${tplIds.join(', ')}`);
+    }
+
+    // 追加した終盤自我が初期ドラフトに出ないこと
+    const excludedSet = new Set(ArkData.DRAFT_EXCLUDED_EGO_IDS);
+    ['ego_railgun', 'ego_shredder', 'ego_prism', 'ego_reaper'].forEach((id) => {
+      assert.equal(excludedSet.has(id), true, `${id} が DRAFT_EXCLUDED_EGO_IDS に含まれていません`);
+    });
+  }
+
+  // 16-D: UI 実装の静的チェック
+  const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
+  ['getDisplayOrderedAllies', 'lost-unit-compact-row', 'getWaveEnemyPool'].forEach((token) => {
+    assert.equal(uiJs.includes(token), true, `ui.js に ${token} が含まれていません`);
   });
 });

@@ -46,6 +46,25 @@
   }
 
   /**
+   * 生存味方を先頭、破壊済み残骸を末尾に並べた表示用リストを返す（state.allies は破壊変更しない）
+   */
+  function getDisplayOrderedAllies(state) {
+    if (!state || !Array.isArray(state.allies)) {
+      return [];
+    }
+    const living = [];
+    const lost = [];
+    state.allies.forEach(function (ally) {
+      if (!ally.lost && ally.hp > 0) {
+        living.push(ally);
+      } else {
+        lost.push(ally);
+      }
+    });
+    return living.concat(lost);
+  }
+
+  /**
    * 生存敵リストを返す
    */
   function getLivingEnemies(state) {
@@ -1008,6 +1027,8 @@
     });
 
     ally.lost = true;
+    ally.lostWave = state.wave;
+    ally.lostEncounter = state.encounter || 1;
     ally.hp = 0;
     ally.shield = 0;
     ally.turnAction = null;
@@ -2284,6 +2305,7 @@
     completeVictory: completeVictory,
     proceedToNextWave: proceedToNextWave,
     getEnemyRecruitChance: getEnemyRecruitChance,
+    getDisplayOrderedAllies: getDisplayOrderedAllies,
     getLivingAllies: getLivingAllies,
     getLivingEnemies: getLivingEnemies
   };

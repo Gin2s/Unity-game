@@ -178,7 +178,11 @@
     'ego_mirror',
     'ego_scrap_titan',
     'ego_worm_mother',
-    'ego_valkyrie'
+    'ego_valkyrie',
+    'ego_railgun',
+    'ego_shredder',
+    'ego_prism',
+    'ego_reaper'
   ];
 
   // 自我スロットが埋まっていない空き枠を引いたときに出る弱い攻撃（強い手札のみの固定化を防ぐ）
@@ -1177,6 +1181,318 @@
         isUltimate: true,
         description: '敵全体にシールド貫通46ダメージ＋脆弱(2T)。'
       }
+    },
+    ego_welder: {
+      id: 'ego_welder',
+      name: '溶接制御AI [サルベージ]',
+      role: 'attack',
+      source: 'enemy',
+      description: '工業用溶接機の加熱制御自我。装甲を溶かして脆弱を付与する。',
+      normalSkill: {
+        id: 'ego_welder_n',
+        name: 'プラズマ溶断',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 20,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 1,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体に20ダメージ＋脆弱(1T)。'
+      },
+      ultimateSkill: {
+        id: 'ego_welder_u',
+        name: '★超高温メルトビーム',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 56,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 2,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵1体にシールド貫通56ダメージ＋脆弱(2T)。'
+      }
+    },
+    ego_leech_net: {
+      id: 'ego_leech_net',
+      name: '帯域寄生OS [サルベージ]',
+      role: 'hack',
+      source: 'enemy',
+      description: '通信寄生ドローンの侵入自我。敵の帯域を奪いバグを広げる。',
+      normalSkill: {
+        id: 'ego_leech_net_n',
+        name: 'ドレイン・ハック',
+        type: 'hack',
+        targetType: 'single_enemy',
+        power: 13,
+        shield: 0,
+        heal: 0,
+        bugDelta: 18,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体に13ダメージ＋バグ度+18%。'
+      },
+      ultimateSkill: {
+        id: 'ego_leech_net_u',
+        name: '★帯域乗っ取りパルス',
+        type: 'hack',
+        targetType: 'all_enemies',
+        power: 26,
+        shield: 0,
+        heal: 0,
+        bugDelta: 32,
+        vulnerableTurns: 0,
+        applyLogicBomb: true,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵全体に26ダメージ＋バグ度+32%＋全員に論理爆弾付与。'
+      }
+    },
+    ego_firewall: {
+      id: 'ego_firewall',
+      name: '隔壁防壁OS [サルベージ]',
+      role: 'support',
+      source: 'enemy',
+      description: 'サーバー隔壁機の防衛OS。強固なシールドを即座に展開する。',
+      normalSkill: {
+        id: 'ego_firewall_n',
+        name: 'オート・ファイアウォール',
+        type: 'support',
+        targetType: 'single_ally',
+        power: 0,
+        shield: 22,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '味方1機にシールド+22。'
+      },
+      ultimateSkill: {
+        id: 'ego_firewall_u',
+        name: '★鉄壁ポート封鎖',
+        type: 'support',
+        targetType: 'all_allies',
+        power: 0,
+        shield: 30,
+        heal: 8,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: true,
+        description: '生存中の味方全体にシールド+30、HP+8。'
+      }
+    },
+    ego_railgun: {
+      id: 'ego_railgun',
+      name: '電磁砲手AI [サルベージ]',
+      role: 'attack',
+      source: 'enemy',
+      description: '長距離レール機体の射撃自我。シールドを貫通する超高速弾を放つ。',
+      normalSkill: {
+        id: 'ego_railgun_n',
+        name: '電磁貫通ショット',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 28,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体にシールド貫通28ダメージ。'
+      },
+      ultimateSkill: {
+        id: 'ego_railgun_u',
+        name: '★超電磁レールキャノン',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 76,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 1,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵1体にシールド貫通76ダメージ＋脆弱(1T)。'
+      }
+    },
+    ego_cryo: {
+      id: 'ego_cryo',
+      name: '冷却制御AI [サルベージ]',
+      role: 'support',
+      source: 'enemy',
+      description: '低温管理セントリーの制御自我。修復とシールド供給を安定して行う。',
+      normalSkill: {
+        id: 'ego_cryo_n',
+        name: 'クールダウン修復',
+        type: 'support',
+        targetType: 'single_ally',
+        power: 0,
+        shield: 8,
+        heal: 16,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '味方1機のHP+16、シールド+8。'
+      },
+      ultimateSkill: {
+        id: 'ego_cryo_u',
+        name: '★極低温スタシス保護',
+        type: 'support',
+        targetType: 'all_allies',
+        power: 0,
+        shield: 18,
+        heal: 22,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: true,
+        description: '生存中の味方全体のHP+22、シールド+18。'
+      }
+    },
+    ego_shredder: {
+      id: 'ego_shredder',
+      name: '解体鋸AI [サルベージ]',
+      role: 'attack',
+      source: 'enemy',
+      description: 'クローラー機の粉砕ルーチン。高打点の単体・範囲斬撃を繰り出す。',
+      normalSkill: {
+        id: 'ego_shredder_n',
+        name: '双刃クロス斬',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 30,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体に30ダメージ。'
+      },
+      ultimateSkill: {
+        id: 'ego_shredder_u',
+        name: '★全周シュレッド嵐',
+        type: 'attack',
+        targetType: 'all_enemies',
+        power: 44,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 1,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵全体に44ダメージ＋脆弱(1T)。'
+      }
+    },
+    ego_prism: {
+      id: 'ego_prism',
+      name: '分光演算コア [サルベージ]',
+      role: 'chaos',
+      source: 'enemy',
+      description: '中枢演算塔の分光アルゴリズム。敵全体にレーザーとバグを拡散させる。',
+      normalSkill: {
+        id: 'ego_prism_n',
+        name: 'プリズム乱反射',
+        type: 'attack',
+        targetType: 'all_enemies',
+        power: 18,
+        shield: 0,
+        heal: 0,
+        bugDelta: 12,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: false,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵全体に18ダメージ＋バグ度+12%。'
+      },
+      ultimateSkill: {
+        id: 'ego_prism_u',
+        name: '★収束プリズム・ノヴァ',
+        type: 'attack',
+        targetType: 'all_enemies',
+        power: 50,
+        shield: 0,
+        heal: 0,
+        bugDelta: 20,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵全体にシールド貫通50ダメージ＋バグ度+20%。'
+      }
+    },
+    ego_reaper: {
+      id: 'ego_reaper',
+      name: '虚無刈取AI [サルベージ]',
+      role: 'attack',
+      source: 'enemy',
+      description: '中枢防衛型死神機体の処刑自我。防壁を無視して中核を刈り取る。',
+      normalSkill: {
+        id: 'ego_reaper_n',
+        name: 'ゼロ除算サイズ',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 34,
+        shield: 0,
+        heal: 0,
+        bugDelta: 10,
+        vulnerableTurns: 0,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: false,
+        description: '敵1体にシールド貫通34ダメージ＋バグ度+10%。'
+      },
+      ultimateSkill: {
+        id: 'ego_reaper_u',
+        name: '★虚無終焉リープ',
+        type: 'attack',
+        targetType: 'single_enemy',
+        power: 88,
+        shield: 0,
+        heal: 0,
+        bugDelta: 0,
+        vulnerableTurns: 2,
+        applyLogicBomb: false,
+        ignoreShield: true,
+        isNoise: false,
+        isUltimate: true,
+        description: '敵1体にシールド貫通88ダメージ＋脆弱(2T)。'
+      }
     }
   };
 
@@ -1194,7 +1510,7 @@
     }
   ];
 
-  // 敵テンプレート（12種）。各敵は3つのランダム行動パターンと固有ドットアイコンを持つ
+  // 敵テンプレート（23種：通常19種＋固有ボス4体）。各敵は3つのランダム行動パターンと固有ドットアイコンを持つ
   const ENEMY_TEMPLATES = {
     rust_drone: {
       templateId: 'rust_drone',
@@ -1409,10 +1725,122 @@
         { id: 'vf_b2', name: 'オーバードライブ斬閃', power: 35, recoilPower: 24, shield: 0, unstable: true },
         { id: 'vf_b3', name: '翼ブレード防壁撃', power: 22, recoilPower: 15, shield: 18, unstable: false }
       ]
+    },
+    welder_bot: {
+      templateId: 'welder_bot',
+      name: '暴走溶接ボット',
+      hp: 58,
+      baseBugRate: 25,
+      salvageEgoId: 'ego_welder',
+      dropPartId: 'hijack_antenna',
+      iconPath: 'visual/enemies/welder_bot.png',
+      skills: [
+        { id: 'wb_1', name: '溶断バーナー', power: 13, recoilPower: 10, shield: 0, unstable: false },
+        { id: 'wb_2', name: '過圧プラズマ弧', power: 18, recoilPower: 14, shield: 0, unstable: true },
+        { id: 'wb_3', name: 'スパーク散布', power: 11, recoilPower: 8, shield: 8, unstable: false }
+      ]
+    },
+    signal_leech: {
+      templateId: 'signal_leech',
+      name: '帯域寄生ユニット',
+      hp: 62,
+      baseBugRate: 36,
+      salvageEgoId: 'ego_leech_net',
+      dropPartId: 'dual_core_cpu',
+      iconPath: 'visual/enemies/signal_leech.png',
+      skills: [
+        { id: 'sl_1', name: '寄生ドレイン波', power: 15, recoilPower: 11, shield: 0, unstable: false },
+        { id: 'sl_2', name: 'ノイズ過負荷注入', power: 21, recoilPower: 16, shield: 0, unstable: true },
+        { id: 'sl_3', name: '帯域障壁＆吸収', power: 13, recoilPower: 9, shield: 10, unstable: false }
+      ]
+    },
+    firewall_cube: {
+      templateId: 'firewall_cube',
+      name: '隔壁ファイアウォール',
+      hp: 78,
+      baseBugRate: 18,
+      salvageEgoId: 'ego_firewall',
+      dropPartId: 'auto_barrier_unit',
+      iconPath: 'visual/enemies/firewall_cube.png',
+      skills: [
+        { id: 'fc_1', name: '防壁展開＆遮断砲', power: 14, recoilPower: 10, shield: 16, unstable: false },
+        { id: 'fc_2', name: 'ポート閉鎖パルス', power: 18, recoilPower: 12, shield: 0, unstable: false },
+        { id: 'fc_3', name: '逆流ファイアウォール', power: 24, recoilPower: 17, shield: 0, unstable: true }
+      ]
+    },
+    rail_strider: {
+      templateId: 'rail_strider',
+      name: '重脚レールストライダー',
+      hp: 96,
+      baseBugRate: 24,
+      salvageEgoId: 'ego_railgun',
+      dropPartId: 'overclock_capacitor',
+      iconPath: 'visual/enemies/rail_strider.png',
+      skills: [
+        { id: 'rs_1', name: '高速レール弾', power: 23, recoilPower: 15, shield: 0, unstable: false },
+        { id: 'rs_2', name: '過充電電磁砲', power: 31, recoilPower: 21, shield: 0, unstable: true },
+        { id: 'rs_3', name: '牽制バースト', power: 19, recoilPower: 12, shield: 0, unstable: false }
+      ]
+    },
+    cryo_sentry: {
+      templateId: 'cryo_sentry',
+      name: '冷却暴走セントリー',
+      hp: 104,
+      baseBugRate: 21,
+      salvageEgoId: 'ego_cryo',
+      dropPartId: 'titanium_chassis',
+      iconPath: 'visual/enemies/cryo_sentry.png',
+      skills: [
+        { id: 'cs_1', name: '液体窒素噴射', power: 20, recoilPower: 13, shield: 0, unstable: false },
+        { id: 'cs_2', name: '氷結バリア＆冷気弾', power: 17, recoilPower: 11, shield: 16, unstable: false },
+        { id: 'cs_3', name: '絶対零度バースト', power: 28, recoilPower: 19, shield: 0, unstable: true }
+      ]
+    },
+    buzzsaw_crawler: {
+      templateId: 'buzzsaw_crawler',
+      name: '解体鋸クローラー',
+      hp: 92,
+      baseBugRate: 32,
+      salvageEgoId: 'ego_shredder',
+      dropPartId: 'memory_expander',
+      iconPath: 'visual/enemies/buzzsaw_crawler.png',
+      skills: [
+        { id: 'bc_1', name: '双鋸連斬', power: 22, recoilPower: 14, shield: 0, unstable: false },
+        { id: 'bc_2', name: '暴走シュレッダー突撃', power: 30, recoilPower: 22, shield: 0, unstable: true },
+        { id: 'bc_3', name: '鉄片バラ撒き', power: 18, recoilPower: 12, shield: 8, unstable: false }
+      ]
+    },
+    prism_obelisk: {
+      templateId: 'prism_obelisk',
+      name: 'プリズム演算塔',
+      hp: 108,
+      baseBugRate: 26,
+      salvageEgoId: 'ego_prism',
+      dropPartId: 'overclock_capacitor',
+      iconPath: 'visual/enemies/prism_obelisk.png',
+      skills: [
+        { id: 'po_1', name: '屈折シアン光線', power: 24, recoilPower: 15, shield: 0, unstable: false },
+        { id: 'po_2', name: '臨界プリズム爆裂', power: 33, recoilPower: 22, shield: 0, unstable: true },
+        { id: 'po_3', name: '光学結界＆閃光', power: 21, recoilPower: 13, shield: 16, unstable: false }
+      ]
+    },
+    null_reaper: {
+      templateId: 'null_reaper',
+      name: '虚無リーパー',
+      hp: 106,
+      baseBugRate: 28,
+      salvageEgoId: 'ego_reaper',
+      dropPartId: 'hijack_antenna',
+      iconPath: 'visual/enemies/null_reaper.png',
+      skills: [
+        { id: 'nr_1', name: '虚無サイズ閃', power: 26, recoilPower: 16, shield: 0, unstable: false },
+        { id: 'nr_2', name: 'ゼロ除算・断罪', power: 34, recoilPower: 23, shield: 0, unstable: true },
+        { id: 'nr_3', name: '死神の揺らぎ撃', power: 22, recoilPower: 14, shield: 10, unstable: false }
+      ]
     }
   };
 
-  // 全4セクター（各セクター複数戦：1戦目基本編成・通常抽選プール・固有ボス戦編成を保持）
+  // 全4セクター（進むにつれ出現敵種が 4 -> 7 -> 11 -> 15 -> 全19種 へ段階拡大する）
   const WAVES = [
     {
       wave: 1,
@@ -1420,7 +1848,8 @@
       theme: 'factory',
       bgPath: SECTOR_THEMES.factory.bgPath,
       enemyTemplateIds: ['rust_drone', 'jammer_bit', 'scrap_turret'],
-      normalPool: ['rust_drone', 'jammer_bit', 'scrap_turret', 'glitch_sniper'],
+      featuredPool: ['rust_drone', 'jammer_bit', 'scrap_turret', 'welder_bot'],
+      normalPool: ['rust_drone', 'jammer_bit', 'scrap_turret', 'welder_bot'],
       bossFormationIds: ['rust_drone', 'scrap_titan', 'scrap_turret']
     },
     {
@@ -1429,7 +1858,8 @@
       theme: 'network',
       bgPath: SECTOR_THEMES.network.bgPath,
       enemyTemplateIds: ['glitch_sniper', 'logic_bomber', 'mend_spider'],
-      normalPool: ['glitch_sniper', 'logic_bomber', 'mend_spider', 'jammer_bit'],
+      featuredPool: ['glitch_sniper', 'logic_bomber', 'mend_spider', 'signal_leech', 'firewall_cube'],
+      normalPool: ['glitch_sniper', 'logic_bomber', 'mend_spider', 'signal_leech', 'firewall_cube', 'jammer_bit', 'welder_bot'],
       bossFormationIds: ['jammer_bit', 'worm_mother', 'mend_spider']
     },
     {
@@ -1438,7 +1868,20 @@
       theme: 'corridor',
       bgPath: SECTOR_THEMES.corridor.bgPath,
       enemyTemplateIds: ['virus_hound', 'overload_core', 'hunter_mech'],
-      normalPool: ['virus_hound', 'overload_core', 'hunter_mech', 'glitch_sniper'],
+      featuredPool: ['virus_hound', 'overload_core', 'hunter_mech', 'rail_strider', 'cryo_sentry', 'buzzsaw_crawler'],
+      normalPool: [
+        'virus_hound',
+        'overload_core',
+        'hunter_mech',
+        'rail_strider',
+        'cryo_sentry',
+        'buzzsaw_crawler',
+        'glitch_sniper',
+        'logic_bomber',
+        'mend_spider',
+        'signal_leech',
+        'firewall_cube'
+      ],
       bossFormationIds: ['virus_hound', 'valkyrie_frame', 'overload_core']
     },
     {
@@ -1447,7 +1890,24 @@
       theme: 'core',
       bgPath: SECTOR_THEMES.core.bgPath,
       enemyTemplateIds: ['mirage_phantom', 'hunter_mech', 'aegis_sentinel'],
-      normalPool: ['mirage_phantom', 'hunter_mech', 'aegis_sentinel', 'overload_core'],
+      featuredPool: ['mirage_phantom', 'aegis_sentinel', 'prism_obelisk', 'null_reaper'],
+      normalPool: [
+        'mirage_phantom',
+        'aegis_sentinel',
+        'prism_obelisk',
+        'null_reaper',
+        'virus_hound',
+        'overload_core',
+        'hunter_mech',
+        'rail_strider',
+        'cryo_sentry',
+        'buzzsaw_crawler',
+        'glitch_sniper',
+        'logic_bomber',
+        'mend_spider',
+        'signal_leech',
+        'firewall_cube'
+      ],
       bossFormationIds: ['mirage_phantom', 'ark_zero', 'aegis_sentinel']
     }
   ];
@@ -1493,6 +1953,51 @@
   }
 
   /**
+   * 指定セクターで出現し得る通常敵テンプレートID配列を返す（進行に応じて種数が増加）
+   */
+  function getWaveEnemyPool(waveNumber) {
+    if (waveNumber >= 1 && waveNumber <= WAVES.length) {
+      const def = WAVES[waveNumber - 1];
+      return (def.normalPool || def.enemyTemplateIds).slice();
+    }
+    return Object.keys(ENEMY_TEMPLATES).filter(function (k) {
+      return !ENEMY_TEMPLATES[k].isBoss;
+    });
+  }
+
+  /**
+   * 同じ戦闘で敵が被らないよう重複なしで選出する（2枠目はその層の新登場枠を優先）
+   */
+  function pickUniqueEnemies(pool, featuredPool, count, randomFn) {
+    const remaining = pool.slice();
+    const featuredSet = new Set(Array.isArray(featuredPool) ? featuredPool : []);
+    const picked = [];
+
+    for (let i = 0; i < count; i += 1) {
+      if (remaining.length === 0) {
+        picked.push(pool[Math.floor(randomFn() * pool.length)]);
+        continue;
+      }
+      let candidateList = remaining;
+      if (i === 1 && featuredSet.size > 0) {
+        const featuredUnused = remaining.filter(function (id) {
+          return featuredSet.has(id);
+        });
+        if (featuredUnused.length > 0) {
+          candidateList = featuredUnused;
+        }
+      }
+      const chosen = candidateList[Math.floor(randomFn() * candidateList.length)];
+      picked.push(chosen);
+      const remIdx = remaining.indexOf(chosen);
+      if (remIdx !== -1) {
+        remaining.splice(remIdx, 1);
+      }
+    }
+    return picked;
+  }
+
+  /**
    * セクター番号とエンカウント（通常戦 / ボス戦）に応じた敵A・B・Cのインスタンス配列を生成する
    * Wave 5 以降はエンドレス検証用にHP・攻撃力を段階スケーリングする
    */
@@ -1529,25 +2034,22 @@
       } else if (encounter === 1) {
         templateIds = waveDef.enemyTemplateIds;
       } else {
-        const pool = waveDef.normalPool || waveDef.enemyTemplateIds;
-        templateIds = ENEMY_SLOTS.map(function () {
-          return pool[Math.floor(randomFn() * pool.length)];
-        });
+        const pool = getWaveEnemyPool(waveNumber);
+        templateIds = pickUniqueEnemies(pool, waveDef.featuredPool, ENEMY_SLOTS.length, randomFn);
       }
     } else {
-      const normalKeys = Object.keys(ENEMY_TEMPLATES).filter(function (k) {
-        return !ENEMY_TEMPLATES[k].isBoss;
-      });
+      const normalKeys = getWaveEnemyPool(waveNumber);
       const bossKeys = Object.keys(ENEMY_TEMPLATES).filter(function (k) {
         return Boolean(ENEMY_TEMPLATES[k].isBoss);
       });
 
-      templateIds = ENEMY_SLOTS.map(function (_, idx) {
-        if (isBossEncounter && idx === 1) {
-          return bossKeys[Math.floor(randomFn() * bossKeys.length)];
-        }
-        return normalKeys[Math.floor(randomFn() * normalKeys.length)];
-      });
+      if (isBossEncounter) {
+        const flanks = pickUniqueEnemies(normalKeys, [], 2, randomFn);
+        const bossId = bossKeys[Math.floor(randomFn() * bossKeys.length)];
+        templateIds = [flanks[0], bossId, flanks[1]];
+      } else {
+        templateIds = pickUniqueEnemies(normalKeys, [], ENEMY_SLOTS.length, randomFn);
+      }
 
       const over = waveNumber - WAVES.length;
       const baseLast = (CONFIG.SECTOR_SCALING && CONFIG.SECTOR_SCALING[CONFIG.SECTOR_SCALING.length - 1]) || {
@@ -1628,6 +2130,7 @@
     ENEMY_SLOTS: ENEMY_SLOTS,
     cloneEgo: cloneEgo,
     clonePart: clonePart,
+    getWaveEnemyPool: getWaveEnemyPool,
     createWaveEnemies: createWaveEnemies
   };
 }));

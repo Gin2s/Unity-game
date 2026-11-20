@@ -1106,6 +1106,31 @@ body[data-sector-theme="endless"] {
   text-align: center;
 }
 
+.unit-card.lost-unit-compact {
+  padding: 3px 8px;
+}
+
+.lost-unit-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lost-mini-frame {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.lost-unit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
 .unit-top {
   display: flex;
   justify-content: space-between;

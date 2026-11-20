@@ -236,45 +236,27 @@
 
     function renderAllies() {
       const livingEnemies = engine.getLivingEnemies(state);
-      const livingAllies = engine.getLivingAllies(state);
+      const orderedAllies = engine.getDisplayOrderedAllies(state);
+      const livingAllies = orderedAllies.filter(function (a) {
+        return !a.lost && a.hp > 0;
+      });
+      const lostAllies = orderedAllies.filter(function (a) {
+        return a.lost || a.hp <= 0;
+      });
 
-      const allyCardsHtml = state.allies
+      const allyCardsHtml = livingAllies
         .map(function (ally) {
-          const isSelected = ally.id === selectedAllyId && !ally.lost;
+          const isSelected = ally.id === selectedAllyId;
           const flashClass = activeFlashes[ally.id] ? ' ' + activeFlashes[ally.id] : '';
           const cardClasses = [
             'unit-card',
-            ally.lost ? 'lost-unit' : 'selectable',
+            'selectable',
             isSelected ? 'selected' : ''
           ].join(' ') + flashClass;
 
           const hpPct = ally.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((ally.hp / ally.maxHp) * 100))) : 0;
           const hpLowClass = hpPct <= 35 ? ' low' : '';
           const spriteHtml = renderSpriteFrame(ally.iconPath, ally.name, ally.flipIcon);
-
-          if (ally.lost) {
-            return (
-              '<article class="' + cardClasses + '" data-ally-id="' + escapeHtml(ally.id) + '">' +
-                '<div class="unit-main-row">' +
-                  spriteHtml +
-                  '<div class="unit-body-col">' +
-                    '<div class="unit-top">' +
-                      '<div class="unit-title-group">' +
-                        '<span class="slot-badge ally-code">' + escapeHtml(ally.code) + '</span>' +
-                        '<span class="unit-name" title="' + escapeHtml(ally.roleLabel) + '">' + escapeHtml(ally.name) + '</span>' +
-                      '</div>' +
-                      '<span class="status-tag tag-lost">PERMANENTLY LOST</span>' +
-                    '</div>' +
-                    '<div class="bars-row">' +
-                      '<div class="bar-track"><div class="bar-fill-hp low" style="width:0%"></div></div>' +
-                      '<span class="stat-text">HP 0/' + ally.maxHp + '</span>' +
-                    '</div>' +
-                    '<div class="skill-box">機体とインストール済み自我は永久に失われました。</div>' +
-                  '</div>' +
-                '</div>' +
-              '</article>'
-            );
-          }
 
           const action = ally.turnAction;
           let skillHtml = '<div class="skill-box">加入ターン待機中（次ターンから行動）</div>';
@@ -467,7 +449,33 @@
           '体）</div>';
       }
 
-      els.alliesList.innerHTML = allyCardsHtml + emptySlotsHtml;
+      // 破壊済み味方の残骸はリスト最下部へコンパクト表示し、稼働中や新規乗っ取り機体を上部に維持する
+      const lostCardsHtml = lostAllies
+        .map(function (ally) {
+          const flashClass = activeFlashes[ally.id] ? ' ' + activeFlashes[ally.id] : '';
+          const thumbCls = ally.flipIcon ? 'pixel-sprite flipped' : 'pixel-sprite';
+          const thumbHtml = ally.iconPath
+            ? '<div class="pixel-frame lost-mini-frame"><img class="' + thumbCls + '" src="' + escapeHtml(ally.iconPath) + '" alt="' + escapeHtml(ally.name) + '"></div>'
+            : '';
+          return (
+            '<article class="unit-card lost-unit lost-unit-compact' + flashClass + '" data-ally-id="' + escapeHtml(ally.id) + '">' +
+              '<div class="lost-unit-compact-row">' +
+                thumbHtml +
+                '<div class="lost-unit-meta">' +
+                  '<div class="unit-title-group">' +
+                    '<span class="slot-badge ally-code">' + escapeHtml(ally.code) + '</span>' +
+                    '<span class="unit-name" title="' + escapeHtml(ally.roleLabel) + '">' + escapeHtml(ally.name) + '</span>' +
+                  '</div>' +
+                  '<span class="panel-hint">残骸（機体・自我・パーツ永久喪失）</span>' +
+                '</div>' +
+                '<span class="status-tag tag-lost">PERMANENTLY LOST</span>' +
+              '</div>' +
+            '</article>'
+          );
+        })
+        .join('');
+
+      els.alliesList.innerHTML = allyCardsHtml + emptySlotsHtml + lostCardsHtml;
     }
 
     function renderEnemies() {
@@ -833,7 +841,7 @@
       }
       const livingAllies = engine.getLivingAllies(state);
       els.partsInventoryList.innerHTML = renderPartInventoryHtml(state.partInventory, livingAllies);
-      els.partsAlliesSummary.innerHTML = state.allies.map(renderAllyModSummaryHtml).join('');
+      els.partsAlliesSummary.innerHTML = engine.getDisplayOrderedAllies(state).map(renderAllyModSummaryHtml).join('');
     }
 
     function renderBattleLog() {
@@ -977,7 +985,7 @@
 
       els.salvagePartsList.innerHTML = renderPartInventoryHtml(state.partInventory, livingAllies);
 
-      els.salvageAlliesDecks.innerHTML = state.allies
+      els.salvageAlliesDecks.innerHTML = engine.getDisplayOrderedAllies(state)
         .map(function (ally) {
           if (ally.lost) {
             return (
@@ -1071,7 +1079,7 @@
 
       els.restPartsInventory.innerHTML = renderPartInventoryHtml(state.partInventory, livingAllies);
 
-      els.restAlliesPanel.innerHTML = state.allies
+      els.restAlliesPanel.innerHTML = engine.getDisplayOrderedAllies(state)
         .map(function (ally) {
           if (ally.lost) {
             return (
@@ -1383,7 +1391,11 @@
       const themeMeta = (data.SECTOR_THEMES && data.SECTOR_THEMES[themeKey]) || {};
       if (els.stageSectorTag) {
         const encTag = '[' + state.wave + '-' + (state.encounter || 1) + (state.isBossEncounter ? ' ⚠BOSS' : '') + ']';
-        els.stageSectorTag.textContent = (themeMeta.camCode || 'CAM-01') + ' // ' + state.waveTitle + ' ' + encTag;
+        const poolList = typeof data.getWaveEnemyPool === 'function' ? data.getWaveEnemyPool(state.wave) : [];
+        const poolLabel = poolList.length > 0
+          ? (state.wave > data.WAVES.length ? ' ・ 全' + poolList.length + '種' : ' ・ 出現敵種 ' + poolList.length + '種')
+          : '';
+        els.stageSectorTag.textContent = (themeMeta.camCode || 'CAM-01') + ' // ' + state.waveTitle + ' ' + encTag + poolLabel;
       }
 
       const phaseCode = flowOverride || state.phase;
@@ -1419,7 +1431,27 @@
       const aimedIds = getAimedEnemyIdsForSelectedAlly();
 
       if (els.stageAllies) {
-        els.stageAllies.innerHTML = state.allies
+        const orderedStageAllies = engine.getDisplayOrderedAllies(state);
+        const livingStageAllies = orderedStageAllies.filter(function (a) {
+          return !a.lost && a.hp > 0;
+        });
+        const lostStageAllies = orderedStageAllies.filter(function (a) {
+          return a.lost || a.hp <= 0;
+        });
+        const curEnc = state.encounter || 1;
+        // 過去の戦闘の残骸は次戦ステージから外し、現在戦闘の残骸のみ後方へ配置する
+        const currentEncounterLost = lostStageAllies.filter(function (a) {
+          return (
+            (a.lostWave === state.wave && a.lostEncounter === curEnc) ||
+            Boolean(activeFlashes[a.id]) ||
+            Boolean(unitAnimMap[a.id])
+          );
+        });
+        const stageAlliesToRender = livingStageAllies.length > 0
+          ? currentEncounterLost.concat(livingStageAllies)
+          : (currentEncounterLost.length > 0 ? currentEncounterLost : lostStageAllies.slice(-1));
+
+        els.stageAllies.innerHTML = stageAlliesToRender
           .map(function (ally) {
             const isSelected = ally.id === selectedAllyId && !ally.lost;
             const animCls = unitAnimMap[ally.id] ? ' ' + unitAnimMap[ally.id] : '';
