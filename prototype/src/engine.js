@@ -55,6 +55,47 @@
   }
 
   /**
+   * 生存味方の中から「HP＋シールド」合計がもっとも低い機体を返す
+   * 同点時は回復技なら不足HPが多い機体、それ以外はHP割合・現在HPが低い機体を優先する
+   */
+  function pickLowestEffectiveHpAlly(livingAllies, skill) {
+    if (!Array.isArray(livingAllies) || livingAllies.length === 0) {
+      return null;
+    }
+    const preferMissingHp = Boolean(skill && skill.heal > 0);
+    let best = livingAllies[0];
+    let bestTotal = best.hp + (best.shield || 0);
+
+    for (let i = 1; i < livingAllies.length; i += 1) {
+      const candidate = livingAllies[i];
+      const total = candidate.hp + (candidate.shield || 0);
+      if (total < bestTotal) {
+        best = candidate;
+        bestTotal = total;
+        continue;
+      }
+      if (total > bestTotal) {
+        continue;
+      }
+
+      const candRatio = candidate.maxHp > 0 ? candidate.hp / candidate.maxHp : 0;
+      const bestRatio = best.maxHp > 0 ? best.hp / best.maxHp : 0;
+      if (preferMissingHp) {
+        const candMissing = Math.max(0, candidate.maxHp - candidate.hp);
+        const bestMissing = Math.max(0, best.maxHp - best.hp);
+        if (candMissing > bestMissing || (candMissing === bestMissing && candRatio < bestRatio)) {
+          best = candidate;
+          bestTotal = total;
+        }
+      } else if (candRatio < bestRatio || (candRatio === bestRatio && candidate.hp < best.hp)) {
+        best = candidate;
+        bestTotal = total;
+      }
+    }
+    return best;
+  }
+
+  /**
    * 技のtargetTypeに応じた初期ターゲットIDを決める
    */
   function resolveDefaultTarget(state, ally, skill) {
@@ -66,26 +107,28 @@
       return livingEnemies.length > 0 ? livingEnemies[0].id : null;
     }
     if (skill.targetType === 'single_ally') {
-      const livingAllies = getLivingAllies(state);
-      if (livingAllies.length === 0) {
-        return null;
-      }
-      // 支援技はもっともHP割合が低い味方をデフォルト照準にして操作手間を減らす
-      let lowest = livingAllies[0];
-      let lowestRatio = lowest.hp / lowest.maxHp;
-      for (let i = 1; i < livingAllies.length; i += 1) {
-        const ratio = livingAllies[i].hp / livingAllies[i].maxHp;
-        if (ratio < lowestRatio) {
-          lowest = livingAllies[i];
-          lowestRatio = ratio;
-        }
-      }
-      return lowest.id;
+      const best = pickLowestEffectiveHpAlly(getLivingAllies(state), skill);
+      return best ? best.id : null;
     }
     if (skill.targetType === 'self') {
       return ally.id;
     }
     return null;
+  }
+
+  /**
+   * 手動指定されていない単体味方支援の自動照準を最新のHP+シールド合計で更新する
+   */
+  function refreshAutoAllyTargets(state) {
+    if (!state || state.phase !== 'PLAYER') {
+      return;
+    }
+    getLivingAllies(state).forEach(function (ally) {
+      const action = ally.turnAction;
+      if (action && action.skill && action.skill.targetType === 'single_ally' && !action.manualTarget) {
+        action.targetId = resolveDefaultTarget(state, ally, action.skill);
+      }
+    });
   }
 
   /**
@@ -413,9 +456,15 @@
     }
     const prevTargetId = action.targetId;
     const nextSkill = Object.assign({}, chosen.skill);
-    const nextTargetId = isTargetValidForSkill(state, nextSkill, prevTargetId)
-      ? prevTargetId
-      : resolveDefaultTarget(state, ally, nextSkill);
+    let nextTargetId;
+    if (nextSkill.targetType === 'single_ally' && !action.manualTarget) {
+      nextTargetId = resolveDefaultTarget(state, ally, nextSkill);
+    } else if (isTargetValidForSkill(state, nextSkill, prevTargetId)) {
+      nextTargetId = prevTargetId;
+    } else {
+      nextTargetId = resolveDefaultTarget(state, ally, nextSkill);
+      action.manualTarget = false;
+    }
 
     action.selectedOptionIndex = optionIndex;
     action.egoIndex = chosen.egoIndex;
@@ -474,7 +523,8 @@
         emergencyOverclocked: false,
         ampCount: 0,
         powerMultiplier: 1,
-        targetId: targetId
+        targetId: targetId,
+        manualTarget: false
       };
 
       if (drawnOptions.length > 1) {
@@ -560,6 +610,7 @@
     }
 
     ally.turnAction.targetId = targetId;
+    ally.turnAction.manualTarget = true;
     return { ok: true, allyId: allyId, targetId: targetId };
   }
 
@@ -609,6 +660,7 @@
       ally.hp = Math.min(ally.maxHp, ally.hp + CONFIG.HEAL_ITEM_AMOUNT);
       const healed = ally.hp - beforeHp;
       state.items[itemId] -= 1;
+      refreshAutoAllyTargets(state);
       const msg = ITEMS.heal.name + ' を ' + ally.code + ' に使用：HP +' + healed + ' (' + ally.hp + '/' + ally.maxHp + ')';
       appendLog(state, 'item', msg);
       return { ok: true, itemId: itemId, message: msg, healed: healed };
@@ -639,9 +691,15 @@
       const ego = ally.egos[chosenIndex];
       const ultSkill = Object.assign({}, ego.ultimateSkill);
       const prevTargetId = ally.turnAction.targetId;
-      const nextTargetId = isTargetValidForSkill(state, ultSkill, prevTargetId)
-        ? prevTargetId
-        : resolveDefaultTarget(state, ally, ultSkill);
+      let nextTargetId;
+      if (ultSkill.targetType === 'single_ally' && !ally.turnAction.manualTarget) {
+        nextTargetId = resolveDefaultTarget(state, ally, ultSkill);
+      } else if (isTargetValidForSkill(state, ultSkill, prevTargetId)) {
+        nextTargetId = prevTargetId;
+      } else {
+        nextTargetId = resolveDefaultTarget(state, ally, ultSkill);
+        ally.turnAction.manualTarget = false;
+      }
 
       ally.turnAction.egoIndex = chosenIndex;
       ally.turnAction.egoId = ego.id;
@@ -692,9 +750,16 @@
       const isUltimate = randomFn() < (CONFIG.NATURAL_ULTIMATE_CHANCE + bonuses.ultimateChanceBonus);
       const nextSkill = Object.assign({}, isUltimate ? nextEgo.ultimateSkill : nextEgo.normalSkill);
       const prevTargetId = ally.turnAction.targetId;
-      const nextTargetId = isTargetValidForSkill(state, nextSkill, prevTargetId)
-        ? prevTargetId
-        : resolveDefaultTarget(state, ally, nextSkill);
+      let nextTargetId;
+      if (nextSkill.targetType === 'single_ally') {
+        nextTargetId = resolveDefaultTarget(state, ally, nextSkill);
+        ally.turnAction.manualTarget = false;
+      } else if (isTargetValidForSkill(state, nextSkill, prevTargetId)) {
+        nextTargetId = prevTargetId;
+      } else {
+        nextTargetId = resolveDefaultTarget(state, ally, nextSkill);
+        ally.turnAction.manualTarget = false;
+      }
 
       if (Array.isArray(ally.turnAction.drawnOptions)) {
         const optIdx = ally.turnAction.selectedOptionIndex || 0;
@@ -810,13 +875,20 @@
 
     const ego = ally.egos[chosenIndex];
     const ultSkill = Object.assign({}, ego.ultimateSkill);
-    const prevTargetId = ally.turnAction.targetId;
-    const nextTargetId = isTargetValidForSkill(state, ultSkill, prevTargetId)
-      ? prevTargetId
-      : resolveDefaultTarget(state, ally, ultSkill);
 
-    // 過負荷ダメージとしてシールドを介さず直接HPを消費する
+    // 過負荷ダメージとしてシールドを介さず直接HPを消費する（直後の自動照準更新に反映）
     ally.hp -= cost;
+
+    const prevTargetId = ally.turnAction.targetId;
+    let nextTargetId;
+    if (ultSkill.targetType === 'single_ally' && !ally.turnAction.manualTarget) {
+      nextTargetId = resolveDefaultTarget(state, ally, ultSkill);
+    } else if (isTargetValidForSkill(state, ultSkill, prevTargetId)) {
+      nextTargetId = prevTargetId;
+    } else {
+      nextTargetId = resolveDefaultTarget(state, ally, ultSkill);
+      ally.turnAction.manualTarget = false;
+    }
 
     ally.turnAction.egoIndex = chosenIndex;
     ally.turnAction.egoId = ego.id;
@@ -830,6 +902,7 @@
       (ally.turnAction.powerMultiplier * CONFIG.EMERGENCY_OC_POWER_MULTIPLIER).toFixed(4)
     );
     ally.turnAction.targetId = nextTargetId;
+    refreshAutoAllyTargets(state);
 
     const msg =
       '【非常オーバークロック】' +
@@ -1369,10 +1442,17 @@
           alliesToBuff = [ally];
         } else {
           const living = getLivingAllies(state);
-          const targetAlly = living.find(function (a) {
-            return a.id === action.targetId;
-          }) || living[0];
+          let targetAlly = null;
+          if (!action.manualTarget) {
+            // 先行した味方の支援でHP+シールドが変動しても、実行時点で最小の味方へ自動照準を合わせる
+            targetAlly = pickLowestEffectiveHpAlly(living, skill);
+          } else {
+            targetAlly = living.find(function (a) {
+              return a.id === action.targetId;
+            }) || pickLowestEffectiveHpAlly(living, skill);
+          }
           if (targetAlly) {
+            action.targetId = targetAlly.id;
             alliesToBuff = [targetAlly];
           }
         }
@@ -1918,6 +1998,10 @@
       }
     }
 
+    if (state.phase === 'PLAYER' && (ef.maxHpBonus > 0 || ef.turnStartShield > 0)) {
+      refreshAutoAllyTargets(state);
+    }
+
     const detail = effectNotes.length > 0 ? ' (' + effectNotes.join(', ') + ')' : '';
     const msg = ally.code + ' にパーツ「' + part.name + '」を装着しました' + detail + '。';
     appendLog(state, 'part', msg);
@@ -2194,6 +2278,8 @@
     performRestAction: performRestAction,
     leaveRestPhase: leaveRestPhase,
     getAllyPartBonuses: getAllyPartBonuses,
+    pickLowestEffectiveHpAlly: pickLowestEffectiveHpAlly,
+    refreshAutoAllyTargets: refreshAutoAllyTargets,
     getNextBossEncounterChance: getNextBossEncounterChance,
     completeVictory: completeVictory,
     proceedToNextWave: proceedToNextWave,

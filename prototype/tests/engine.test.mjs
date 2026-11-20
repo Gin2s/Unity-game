@@ -1020,3 +1020,137 @@ test('14. 後半セクタースケーリング強化・ボス初期防壁・キ�
     assert.equal(fs.existsSync(path.join(repoRoot, relPath)), true, `アプリ基盤ファイルが不足しています: ${relPath}`);
   });
 });
+
+test('15. 回復・支援スキルのHP+シールド最小自動照準（動的追従・手動優先・分割回復）＆既存パーツ性能表示/ゼロスクロール静的確認', () => {
+  // 15-A & 15-C: HP割合ではなく HP+シールド合計 最小を優先し、状態変化で自動追従する
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally0 = state.allies[0];
+    const sub01 = pushTestAlly(state, 'SUB-01', '護衛機A', 90, ['repair_daemon']);
+    const sub02 = pushTestAlly(state, 'SUB-02', '護衛機B', 90, ['aegis_core']);
+
+    ally0.hp = 50;
+    ally0.shield = 25; // 合計75（HP割合47.6%）
+    sub01.hp = 55;
+    sub01.shield = 0;  // 合計55（HP割合61.1% → 実耐久最小）
+    sub02.hp = 70;
+    sub02.shield = 10; // 合計80
+
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.9, 0.0, 0.9, 0.0, 0.9], 0.9));
+    assert.equal(sub01.turnAction.skill.id, 'repair_daemon_n');
+    assert.equal(sub02.turnAction.skill.id, 'aegis_core_n');
+    assert.equal(sub01.turnAction.targetId, sub01.id);
+    assert.equal(sub02.turnAction.targetId, sub01.id);
+    assert.equal(sub01.turnAction.manualTarget, false);
+
+    // 修復ゲルを sub01 に使うと 55 -> 77 (> 75) となり、自動で ally0 (75) へ照準が移る
+    const healRes = ArkEngine.useItem(state, 'heal', sub01.id);
+    assert.equal(healRes.ok, true);
+    assert.equal(sub01.hp, 77);
+    assert.equal(sub01.turnAction.targetId, ally0.id);
+    assert.equal(sub02.turnAction.targetId, ally0.id);
+
+    // 自動バリア生成器を ally0 に装着すると 75+8=83 (> sub01の77) となり、自動で sub01 へ戻る
+    const pBar = ArkData.clonePart('auto_barrier_unit');
+    pBar.instanceId = 'p_auto_shield_test';
+    state.partInventory.push(pBar);
+    assert.equal(ArkEngine.equipPart(state, 'p_auto_shield_test', ally0.id).ok, true);
+    assert.equal(ally0.hp + ally0.shield, 83);
+    assert.equal(sub01.turnAction.targetId, sub01.id);
+    assert.equal(sub02.turnAction.targetId, sub01.id);
+
+    // sub02 が非常OCでHP23消費すると 70->47 (+SHD10 = 57) になり、sub01 の自動照準が sub02 へ追従する
+    const emRes = ArkEngine.useEmergencyOverclock(state, sub02.id, { egoIndex: 0 });
+    assert.equal(emRes.ok, true);
+    assert.equal(sub02.hp, 47);
+    assert.equal(sub01.turnAction.targetId, sub02.id);
+  }
+
+  // 15-B: HP+シールド同点時は回復技なら不足HPが多い機体を優先する
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally0 = state.allies[0];
+    const sub01 = pushTestAlly(state, 'SUB-01', '無傷小機', 60, ['repair_daemon']);
+    ally0.hp = 45;
+    ally0.shield = 15; // 合計60, 不足HP 60
+    sub01.hp = 60;
+    sub01.shield = 0;  // 合計60, 不足HP 0
+
+    const pickedHeal = ArkEngine.pickLowestEffectiveHpAlly([sub01, ally0], ArkData.EGOS.repair_daemon.normalSkill);
+    assert.equal(pickedHeal.id, ally0.id);
+
+    const pickedShield = ArkEngine.pickLowestEffectiveHpAlly([sub01, ally0], ArkData.EGOS.aegis_core.normalSkill);
+    assert.equal(pickedShield.id, ally0.id);
+  }
+
+  // 15-D: 手動指定 (manualTarget=true) はアイテム使用や実行時再評価で上書きされない
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally0 = state.allies[0];
+    const sub01 = pushTestAlly(state, 'SUB-01', '対象A', 90, ['vanguard_blade']);
+    const sub02 = pushTestAlly(state, 'SUB-02', '支援機', 90, ['repair_daemon']);
+    ally0.hp = 50;
+    ally0.shield = 25; // 75
+    sub01.hp = 55;
+    sub01.shield = 0;  // 55
+    sub02.hp = 85;
+    sub02.shield = 0;  // 85
+
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.9, 0.0, 0.9, 0.0, 0.9], 0.9));
+    assert.equal(ArkEngine.setAllyTarget(state, sub02.id, sub01.id).ok, true);
+    assert.equal(sub02.turnAction.manualTarget, true);
+
+    ArkEngine.useItem(state, 'heal', sub01.id); // 55 -> 77 (> ally0の75)
+    assert.equal(sub02.turnAction.targetId, sub01.id);
+
+    state.enemies.forEach((e) => { e.hp = 200; });
+    const execRes = ArkEngine.executePlayerPhase(state, createSeqRng([], 0.9));
+    assert.equal(execRes.ok, true);
+    assert.equal(sub01.hp, 90); // 77 + 14 -> maxHp 90
+    assert.equal(ally0.hp, 50); // 手動指定優先のため ally0 には飛ばない
+  }
+
+  // 15-E: 複数の非手動回復があると先行回復後に後続が別機体へ自動分散される
+  {
+    const state = createDraftedState(['repair_daemon', 'hex_intruder', 'aegis_core']);
+    const ally0 = state.allies[0];
+    const sub01 = pushTestAlly(state, 'SUB-01', '回復相方', 90, ['repair_daemon']);
+    ally0.hp = 50;
+    ally0.shield = 0; // 50
+    sub01.hp = 40;
+    sub01.shield = 0; // 40
+
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.9, 0.0, 0.9], 0.9));
+    assert.equal(ally0.turnAction.skill.id, 'repair_daemon_n');
+    assert.equal(sub01.turnAction.skill.id, 'repair_daemon_n');
+    assert.equal(ally0.turnAction.targetId, sub01.id);
+    assert.equal(sub01.turnAction.targetId, sub01.id);
+
+    state.enemies.forEach((e) => { e.hp = 200; });
+    const execRes = ArkEngine.executePlayerPhase(state, createSeqRng([], 0.9));
+    assert.equal(execRes.ok, true);
+    assert.equal(sub01.hp, 54); // 40 + 14 (1手目で 54+SHD4=58 > 50)
+    assert.equal(ally0.hp, 64); // 50 + 14 (2手目は自動分散で ally0 へ)
+  }
+
+  // 15-F: 既存パーツ性能確認UI・ホバー連動・ゼロスクロールレイアウトの静的整合性チェック
+  const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(protoRoot, 'style.css'), 'utf8');
+  [
+    'renderInstalledPartsDetailHtml',
+    'formatAllyPartBonusSummary',
+    'data-preview-ally-id',
+    'data-deck-ally-id',
+    '自動:HP+盾最小'
+  ].forEach((token) => {
+    assert.equal(uiJs.includes(token), true, `ui.js に ${token} が含まれていません`);
+  });
+  [
+    'overflow: hidden',
+    '.bars-dual-grid',
+    '.installed-part-item',
+    '.is-preview-target'
+  ].forEach((token) => {
+    assert.equal(styleCss.includes(token), true, `style.css に ${token} が含まれていません`);
+  });
+});

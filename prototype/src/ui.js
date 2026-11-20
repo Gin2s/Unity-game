@@ -261,8 +261,7 @@
                     '<div class="unit-top">' +
                       '<div class="unit-title-group">' +
                         '<span class="slot-badge ally-code">' + escapeHtml(ally.code) + '</span>' +
-                        '<span class="unit-name">' + escapeHtml(ally.name) + '</span>' +
-                        '<span class="unit-role">' + escapeHtml(ally.roleLabel) + '</span>' +
+                        '<span class="unit-name" title="' + escapeHtml(ally.roleLabel) + '">' + escapeHtml(ally.name) + '</span>' +
                       '</div>' +
                       '<span class="status-tag tag-lost">PERMANENTLY LOST</span>' +
                     '</div>' +
@@ -356,10 +355,12 @@
                 livingAllies
                   .map(function (targetAlly) {
                     const activeCls = action.targetId === targetAlly.id ? ' active' : '';
+                    const effHp = targetAlly.hp + (targetAlly.shield || 0);
                     return (
                       '<button type="button" class="target-chip' + activeCls + '" ' +
                       'data-action="set-target" data-ally-id="' + escapeHtml(ally.id) + '" ' +
-                      'data-target-id="' + escapeHtml(targetAlly.id) + '"' +
+                      'data-target-id="' + escapeHtml(targetAlly.id) + '" ' +
+                      'title="' + escapeHtml('HP ' + targetAlly.hp + ' + シールド ' + (targetAlly.shield || 0) + ' = ' + effHp) + '"' +
                       (isBusy || state.phase !== 'PLAYER' ? ' disabled' : '') + '>' +
                       '対:' + escapeHtml(targetAlly.code) +
                       '</button>'
@@ -371,17 +372,22 @@
               targetControlsHtml = '<span class="panel-hint">対象: ' + escapeHtml(formatTargetLabel(ally)) + '</span>';
             }
 
+            const autoTargetHint = skill.targetType === 'single_ally'
+              ? (!action.manualTarget
+                  ? ' <span class="status-tag tag-sync-boost">自動:HP+盾最小</span>'
+                  : ' <span class="panel-hint">(手動)</span>')
+              : '';
+
             skillHtml =
               '<div class="' + boxClasses.join(' ') + '">' +
                 drawOptionsHtml +
                 '<div class="skill-head">' +
-                  '<span class="skill-name">' + escapeHtml(skill.name) + '</span>' +
+                  '<span class="skill-head-main"><span class="skill-name">' + escapeHtml(skill.name) + '</span> <span class="skill-origin">[' + escapeHtml(action.egoName) + ']</span></span>' +
                   '<span>' + badges.join(' ') + '</span>' +
                 '</div>' +
-                '<div class="skill-origin">自我: [' + escapeHtml(action.egoName) + ']</div>' +
-                '<div class="skill-desc">' + escapeHtml(skill.description) + '</div>' +
+                '<div class="skill-desc" title="' + escapeHtml(skill.description) + '">' + escapeHtml(skill.description) + '</div>' +
                 '<div class="skill-footer">' +
-                  '<span class="panel-hint">現在照準: <strong>' + escapeHtml(formatTargetLabel(ally)) + '</strong></span>' +
+                  '<span class="panel-hint">照準: <strong>' + escapeHtml(formatTargetLabel(ally)) + '</strong>' + autoTargetHint + '</span>' +
                   targetControlsHtml +
                 '</div>' +
               '</div>';
@@ -411,7 +417,7 @@
               '<span>改造(' + partsList.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '):</span>' +
               (partsList.length > 0
                 ? partsList.map(function (p) {
-                    return '<span class="part-tag" title="' + escapeHtml(p.description) + '">' + escapeHtml(p.name) + '</span>';
+                    return '<span class="part-tag" title="' + escapeHtml(p.name + ' (' + p.shortName + '): ' + p.description) + '">' + escapeHtml(p.name) + '</span>';
                   }).join('')
                 : '<span>なし</span>') +
             '</div>';
@@ -432,8 +438,7 @@
                   '<div class="unit-top">' +
                     '<div class="unit-title-group">' +
                       '<span class="slot-badge ally-code">' + escapeHtml(ally.code) + '</span>' +
-                      '<span class="unit-name">' + escapeHtml(ally.name) + '</span>' +
-                      '<span class="unit-role">' + escapeHtml(ally.roleLabel) + '</span>' +
+                      '<span class="unit-name" title="' + escapeHtml(ally.roleLabel) + '">' + escapeHtml(ally.name) + '</span>' +
                     '</div>' +
                     (isSelected ? '<span class="status-tag tag-aim">SELECTED</span>' : '') +
                   '</div>' +
@@ -512,6 +517,9 @@
             : '';
           const dropPart = enemy.dropPartId ? data.PARTS[enemy.dropPartId] : null;
           const dropPct = Math.round((enemy.isBoss ? data.CONFIG.BOSS_PART_DROP_CHANCE : data.CONFIG.PART_DROP_CHANCE) * 100);
+          const dropPartTitle = dropPart
+            ? dropPart.name + ' (' + dropPart.shortName + '): ' + dropPart.description
+            : '-';
 
           return (
             '<article class="' + cardClasses + '" data-enemy-id="' + escapeHtml(enemy.id) + '">' +
@@ -525,24 +533,23 @@
                     '</div>' +
                     '<div>' + aimers + ' ' + statusTags.join(' ') + '</div>' +
                   '</div>' +
-                  '<div class="bars-row">' +
-                    '<div class="bar-track"><div class="bar-fill-hp enemy-hp" style="width:' + hpPct + '%"></div></div>' +
-                    '<span class="stat-text">HP ' + enemy.hp + '/' + enemy.maxHp +
-                      (enemy.shield > 0 ? ' <span class="shield-text">[SHD +' + enemy.shield + ']</span>' : '') +
-                    '</span>' +
+                  '<div class="bars-dual-grid">' +
+                    '<div class="bars-row">' +
+                      '<div class="bar-track"><div class="bar-fill-hp enemy-hp" style="width:' + hpPct + '%"></div></div>' +
+                      '<span class="stat-text">HP ' + enemy.hp + '/' + enemy.maxHp +
+                        (enemy.shield > 0 ? ' <span class="shield-text">[S+' + enemy.shield + ']</span>' : '') +
+                      '</span>' +
+                    '</div>' +
+                    '<div class="bars-row">' +
+                      '<div class="bar-track"><div class="bar-fill-bug" style="width:' + enemy.bugRate + '%"></div></div>' +
+                      '<span class="stat-text bug-text">BUG ' + enemy.bugRate + '%</span>' +
+                    '</div>' +
                   '</div>' +
-                  '<div class="bars-row">' +
-                    '<div class="bar-track"><div class="bar-fill-bug" style="width:' + enemy.bugRate + '%"></div></div>' +
-                    '<span class="stat-text bug-text">バグ誤爆率 ' + enemy.bugRate + '%</span>' +
-                  '</div>' +
-                  '<div class="sync-row">' +
-                    '<span>乗っ取り加入率: <strong>' + syncPct + '%</strong> ' + syncBadge + '</span>' +
-                    '<span>パーツドロップ(' + dropPct + '%): <strong>' + escapeHtml(dropPart ? dropPart.name : '-') + '</strong></span>' +
-                  '</div>' +
-                  '<div class="enemy-skills-preview">ランダム行動技: ' + skillsPreview + '</div>' +
-                  '<div class="enemy-meta-row">' +
-                    '<span>回収自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
-                    '<span>標的: 完全ランダム</span>' +
+                  '<div class="enemy-skills-preview" title="ランダム行動技: ' + skillsPreview + '">行動: ' + skillsPreview + '</div>' +
+                  '<div class="enemy-compact-meta">' +
+                    '<span>加入 <strong>' + syncPct + '%</strong> ' + syncBadge + '</span>' +
+                    '<span title="' + escapeHtml(dropPartTitle) + '">落(' + dropPct + '%): <strong>' + escapeHtml(dropPart ? dropPart.name : '-') + '</strong></span>' +
+                    '<span>自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
                   '</div>' +
                 '</div>' +
               '</div>' +
@@ -635,6 +642,119 @@
     }
 
     /**
+     * 機体に装着中の全パーツ合計ボーナスを読みやすいタグ配列へ整形する
+     */
+    function formatAllyPartBonusSummary(ally) {
+      const bonuses = engine.getAllyPartBonuses(ally);
+      const summary = [];
+      if (bonuses.slotBonus > 0) {
+        summary.push('自我枠+' + bonuses.slotBonus);
+      }
+      if (bonuses.maxHpBonus > 0) {
+        summary.push('最大HP+' + bonuses.maxHpBonus);
+      }
+      if (bonuses.drawCountBonus > 0) {
+        summary.push('ドロー+' + bonuses.drawCountBonus);
+      }
+      if (bonuses.powerBonus > 0) {
+        summary.push('威力+' + Math.round(bonuses.powerBonus * 100) + '%');
+      }
+      if (bonuses.ultimateChanceBonus > 0) {
+        summary.push('★大技率+' + Math.round(bonuses.ultimateChanceBonus * 100) + '%');
+      }
+      if (bonuses.emergencyCostDiscount > 0) {
+        summary.push('非常OC-' + Math.round(bonuses.emergencyCostDiscount * 100) + '%');
+      }
+      if (bonuses.recruitChanceBonus > 0) {
+        summary.push('加入+' + Math.round(bonuses.recruitChanceBonus * 100) + '%');
+      }
+      if (bonuses.hackBugBonus > 0) {
+        summary.push('ハック+' + bonuses.hackBugBonus + '%');
+      }
+      if (bonuses.turnStartShield > 0) {
+        summary.push('毎T盾+' + bonuses.turnStartShield);
+      }
+      return summary;
+    }
+
+    /**
+     * 組み込み・装着モーダル共通で既存パーツの詳細性能＆合計効果を描画する
+     */
+    function renderInstalledPartsDetailHtml(ally, options) {
+      const opts = options || {};
+      const parts = ally.parts || [];
+      const bonusSummary = formatAllyPartBonusSummary(ally);
+      const bonusPillsHtml = bonusSummary.length > 0
+        ? '<div class="part-bonus-summary">' +
+            bonusSummary.map(function (label) {
+              return '<span class="part-bonus-pill">' + escapeHtml(label) + '</span>';
+            }).join('') +
+          '</div>'
+        : '';
+
+      const itemsHtml = parts.length > 0
+        ? parts
+            .map(function (p, idx) {
+              const unequipBtn = opts.allowUnequip
+                ? '<button type="button" class="btn btn-small btn-ghost" ' +
+                  'data-rest-action="unequip-part" data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                  'data-part-index="' + idx + '">取り外す</button>'
+                : '';
+              return (
+                '<div class="installed-part-item">' +
+                  '<div class="installed-part-head">' +
+                    '<div class="unit-title-group">' +
+                      '<strong>' + escapeHtml(p.name) + '</strong>' +
+                      '<span class="part-tag">' + escapeHtml(p.shortName) + '</span>' +
+                    '</div>' +
+                    unequipBtn +
+                  '</div>' +
+                  '<div class="installed-part-desc">' + escapeHtml(p.description) + '</div>' +
+                '</div>'
+              );
+            })
+            .join('')
+        : '<div class="panel-hint">装着中の改造パーツなし</div>';
+
+      return (
+        '<div class="installed-parts-box">' +
+          '<div class="installed-parts-header">' +
+            '<span>装着中パーツ (' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + ')</span>' +
+            bonusPillsHtml +
+          '</div>' +
+          itemsHtml +
+        '</div>'
+      );
+    }
+
+    /**
+     * 搭載中の既存自我の通常技・★大技性能を並べて確認できるよう整形する
+     */
+    function renderExistingEgoSpecsHtml(ally, actionKind, canRemove) {
+      const attrName = actionKind === 'rest'
+        ? 'data-rest-action="uninstall-ego"'
+        : 'data-salvage-action="uninstall"';
+      return (ally.egos || [])
+        .map(function (ego, idx) {
+          return (
+            '<div class="deck-ego-row">' +
+              '<div class="deck-ego-top">' +
+                '<strong>' + escapeHtml(ego.name) + '</strong>' +
+                '<button type="button" class="btn btn-small btn-ghost" ' +
+                attrName + ' data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                'data-ego-index="' + idx + '"' + (canRemove ? '' : ' disabled') + '>外す</button>' +
+              '</div>' +
+              '<div class="deck-ego-spec">' +
+                '通常: ' + escapeHtml(ego.normalSkill.name) + ' (' + escapeHtml(ego.normalSkill.description) + ') ／ ' +
+                '★大技: ' + escapeHtml(ego.ultimateSkill.name) + ' (' + escapeHtml(ego.ultimateSkill.description) + ')' +
+              '</div>' +
+            '</div>'
+          );
+        })
+        .join('');
+    }
+
+    /**
      * 改造パーツ一覧HTMLを共通生成する（改造モーダル・サルベージ画面共用）
      */
     function renderPartInventoryHtml(parts, livingAllies) {
@@ -645,16 +765,23 @@
         .map(function (part) {
           const equipButtons = livingAllies
             .map(function (ally) {
-              const partCount = (ally.parts || []).length;
+              const partsArr = ally.parts || [];
+              const partCount = partsArr.length;
               const isFull = partCount >= data.CONFIG.MAX_PARTS_PER_ALLY;
               const slotsFull =
                 (part.effects && part.effects.slotBonus > 0) &&
                 (ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS) >= data.CONFIG.MAX_EGO_SLOTS;
               const disabled = isFull || slotsFull;
+              const partsTooltip = partCount > 0
+                ? '装着中(' + partCount + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '): ' +
+                  partsArr.map(function (p) { return p.name + '(' + p.shortName + ')'; }).join(' / ')
+                : '装着パーツなし';
               return (
                 '<button type="button" class="btn btn-small btn-accent" ' +
                 'data-part-action="equip" data-part-instance-id="' + escapeHtml(part.instanceId) + '" ' +
-                'data-ally-id="' + escapeHtml(ally.id) + '"' + (disabled ? ' disabled' : '') + '>' +
+                'data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                'data-preview-ally-id="' + escapeHtml(ally.id) + '" ' +
+                'title="' + escapeHtml(partsTooltip) + '"' + (disabled ? ' disabled' : '') + '>' +
                 escapeHtml(ally.code) + 'へ装着(' + partCount + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + ')' +
                 '</button>'
               );
@@ -681,7 +808,7 @@
     function renderAllyModSummaryHtml(ally) {
       if (ally.lost) {
         return (
-          '<div class="deck-card lost-unit">' +
+          '<div class="deck-card lost-unit" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
             '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
             '<span class="status-tag tag-lost">永久ロスト済み</span>' +
           '</div>'
@@ -690,16 +817,12 @@
       const parts = ally.parts || [];
       const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
       return (
-        '<div class="deck-card">' +
+        '<div class="deck-card" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
           '<div class="unit-top">' +
             '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
             '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我枠 ' + ally.egos.length + '/' + egoSlots + ' ｜ パーツ ' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '</span>' +
           '</div>' +
-          (parts.length > 0
-            ? parts.map(function (p) {
-                return '<div class="deck-ego-row"><span><strong>' + escapeHtml(p.name) + '</strong> — ' + escapeHtml(p.description) + '</span></div>';
-              }).join('')
-            : '<div class="panel-hint">装着パーツなし</div>') +
+          renderInstalledPartsDetailHtml(ally, { allowUnequip: false }) +
         '</div>'
       );
     }
@@ -788,10 +911,17 @@
               .map(function (ally) {
                 const maxSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
                 const isFull = ally.egos.length >= maxSlots;
+                const partsArr = ally.parts || [];
+                const partsSummaryText = partsArr.length > 0
+                  ? partsArr.map(function (p) { return p.name + '(' + p.shortName + ')'; }).join(' / ')
+                  : 'パーツなし';
+                const previewTitle = '自我枠 ' + ally.egos.length + '/' + maxSlots + ' ｜ ' + partsSummaryText;
                 return (
                   '<button type="button" class="btn btn-small btn-accent" ' +
                   'data-salvage-action="install" data-salvage-id="' + escapeHtml(item.salvageId) + '" ' +
-                  'data-ally-id="' + escapeHtml(ally.id) + '">' +
+                  'data-ally-id="' + escapeHtml(ally.id) + '" ' +
+                  'data-preview-ally-id="' + escapeHtml(ally.id) + '" ' +
+                  'title="' + escapeHtml(previewTitle) + '">' +
                   escapeHtml(ally.code) + 'へ組込' + (isFull ? '(上書き)' : '') +
                   '</button>'
                 );
@@ -811,10 +941,12 @@
                       targetAlly.egos
                         .map(function (oldEgo, idx) {
                           return (
-                            '<button type="button" class="btn btn-small btn-danger-outline" ' +
+                            '<button type="button" class="btn btn-small btn-danger-outline replace-ego-btn" ' +
                             'data-salvage-action="confirm-replace" data-salvage-id="' + escapeHtml(item.salvageId) + '" ' +
                             'data-ally-id="' + escapeHtml(targetAlly.id) + '" data-ego-index="' + idx + '">' +
-                            escapeHtml(oldEgo.name) + ' を上書き</button>'
+                              '<span><strong>' + escapeHtml(oldEgo.name) + '</strong> を上書き</span>' +
+                              '<span class="replace-ego-spec">通常: ' + escapeHtml(oldEgo.normalSkill.name) + ' — ' + escapeHtml(oldEgo.normalSkill.description) + ' ／ ★大技: ' + escapeHtml(oldEgo.ultimateSkill.name) + '</span>' +
+                            '</button>'
                           );
                         })
                         .join('') +
@@ -849,7 +981,7 @@
         .map(function (ally) {
           if (ally.lost) {
             return (
-              '<div class="deck-card lost-unit">' +
+              '<div class="deck-card lost-unit" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
                 '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
                 '<span class="status-tag tag-lost">永久ロスト済み（組み込み不可）</span>' +
               '</div>'
@@ -857,29 +989,14 @@
           }
           const canRemove = ally.egos.length > 1;
           const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
-          const parts = ally.parts || [];
-          const partTags = parts.length > 0
-            ? parts.map(function (p) { return '<span class="part-tag">' + escapeHtml(p.name) + '</span>'; }).join('')
-            : '<span>なし</span>';
           return (
-            '<div class="deck-card">' +
+            '<div class="deck-card" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
               '<div class="unit-top">' +
                 '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
                 '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + egoSlots + '</span>' +
               '</div>' +
-              '<div class="part-row-inline"><span>改造(' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '):</span>' + partTags + '</div>' +
-              ally.egos
-                .map(function (ego, idx) {
-                  return (
-                    '<div class="deck-ego-row">' +
-                      '<span>' + escapeHtml(ego.name) + ' (' + escapeHtml(ego.normalSkill.name) + ')</span>' +
-                      '<button type="button" class="btn btn-small btn-ghost" ' +
-                      'data-salvage-action="uninstall" data-ally-id="' + escapeHtml(ally.id) + '" ' +
-                      'data-ego-index="' + idx + '"' + (canRemove ? '' : ' disabled') + '>外す</button>' +
-                    '</div>'
-                  );
-                })
-                .join('') +
+              renderInstalledPartsDetailHtml(ally, { allowUnequip: false }) +
+              renderExistingEgoSpecsHtml(ally, 'salvage', canRemove) +
             '</div>'
           );
         })
@@ -958,7 +1075,7 @@
         .map(function (ally) {
           if (ally.lost) {
             return (
-              '<div class="deck-card lost-unit">' +
+              '<div class="deck-card lost-unit" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
                 '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
                 '<span class="status-tag tag-lost">永久ロスト済み</span>' +
               '</div>'
@@ -967,44 +1084,16 @@
           const canRemoveEgo = ally.egos.length > 1;
           const egoSlots = ally.egoSlots || data.CONFIG.BASE_EGO_SLOTS;
           const parts = ally.parts || [];
-          const partsHtml = parts.length > 0
-            ? parts
-                .map(function (p, idx) {
-                  return (
-                    '<div class="rest-part-row">' +
-                      '<span><strong>' + escapeHtml(p.name) + '</strong> (' + escapeHtml(p.shortName) + ')</span>' +
-                      '<button type="button" class="btn btn-small btn-ghost" ' +
-                      'data-rest-action="unequip-part" data-ally-id="' + escapeHtml(ally.id) + '" ' +
-                      'data-part-index="' + idx + '">取り外す</button>' +
-                    '</div>'
-                  );
-                })
-                .join('')
-            : '<div class="panel-hint">装着中の改造パーツなし</div>';
-
-          const egosHtml = ally.egos
-            .map(function (ego, idx) {
-              return (
-                '<div class="deck-ego-row">' +
-                  '<span>' + escapeHtml(ego.name) + ' (' + escapeHtml(ego.normalSkill.name) + ')</span>' +
-                  '<button type="button" class="btn btn-small btn-ghost" ' +
-                  'data-rest-action="uninstall-ego" data-ally-id="' + escapeHtml(ally.id) + '" ' +
-                  'data-ego-index="' + idx + '"' + (canRemoveEgo ? '' : ' disabled') + '>外す</button>' +
-                '</div>'
-              );
-            })
-            .join('');
 
           return (
-            '<div class="deck-card">' +
+            '<div class="deck-card" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
               '<div class="unit-top">' +
                 '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
                 '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + egoSlots + ' ｜ パーツ ' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '</span>' +
               '</div>' +
-              '<div class="panel-hint">装着パーツ（取り外して他機体へ移植可）:</div>' +
-              partsHtml +
+              renderInstalledPartsDetailHtml(ally, { allowUnequip: true }) +
               '<div class="panel-hint">搭載自我:</div>' +
-              egosHtml +
+              renderExistingEgoSpecsHtml(ally, 'rest', canRemoveEgo) +
             '</div>'
           );
         })
@@ -2156,6 +2245,56 @@
       els.partsBtn.addEventListener('click', openPartsModal);
       els.partsModalCloseBtn.addEventListener('click', closePartsModal);
       els.partsInventoryList.addEventListener('click', handlePartActionClick);
+
+      // 装着・組込ボタンにホバー／フォーカスした対象機体の既存パーツ・自我欄を連動強調する
+      function bindAllyPreviewHighlight(modalEl) {
+        if (!modalEl) {
+          return;
+        }
+        function setPreviewAlly(allyId) {
+          modalEl.querySelectorAll('[data-deck-ally-id]').forEach(function (card) {
+            card.classList.toggle('is-preview-target', Boolean(allyId) && card.getAttribute('data-deck-ally-id') === allyId);
+          });
+        }
+        modalEl.addEventListener('mouseover', function (e) {
+          const trigger = e.target.closest('[data-preview-ally-id]');
+          if (trigger) {
+            setPreviewAlly(trigger.getAttribute('data-preview-ally-id'));
+          }
+        });
+        modalEl.addEventListener('mouseout', function (e) {
+          const trigger = e.target.closest('[data-preview-ally-id]');
+          if (!trigger) {
+            return;
+          }
+          const related = e.relatedTarget && typeof e.relatedTarget.closest === 'function'
+            ? e.relatedTarget.closest('[data-preview-ally-id]')
+            : null;
+          if (related !== trigger) {
+            setPreviewAlly(related ? related.getAttribute('data-preview-ally-id') : null);
+          }
+        });
+        modalEl.addEventListener('focusin', function (e) {
+          const trigger = e.target.closest('[data-preview-ally-id]');
+          if (trigger) {
+            setPreviewAlly(trigger.getAttribute('data-preview-ally-id'));
+          }
+        });
+        modalEl.addEventListener('focusout', function (e) {
+          const trigger = e.target.closest('[data-preview-ally-id]');
+          if (!trigger) {
+            return;
+          }
+          const related = e.relatedTarget && typeof e.relatedTarget.closest === 'function'
+            ? e.relatedTarget.closest('[data-preview-ally-id]')
+            : null;
+          setPreviewAlly(related ? related.getAttribute('data-preview-ally-id') : null);
+        });
+      }
+
+      bindAllyPreviewHighlight(els.partsModal);
+      bindAllyPreviewHighlight(els.salvagePanel);
+      bindAllyPreviewHighlight(els.restModal);
 
       // サルベージ画面の組み込み・上書き・破棄・外す・パーツ装着
       els.salvagePanel.addEventListener('click', function (e) {

@@ -1314,6 +1314,14 @@ body[data-sector-theme="endless"] {
   flex-wrap: wrap;
 }
 
+.skill-head-main {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
 .skill-name {
   font-weight: 700;
 }
@@ -1382,11 +1390,20 @@ body[data-sector-theme="endless"] {
   font-style: italic;
 }
 
-.enemy-meta-row {
+.bars-dual-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.enemy-meta-row,
+.enemy-compact-meta {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 8px;
   font-size: 11px;
   color: var(--muted);
 }
@@ -1669,36 +1686,37 @@ body[data-sector-theme="endless"] {
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 16px;
+  padding: 10px;
   z-index: 100;
 }
 
 .modal-card {
   width: 100%;
   max-width: 680px;
-  max-height: 90vh;
-  overflow-y: auto;
+  max-height: calc(100vh - 20px);
+  overflow: hidden;
   background: var(--panel);
   border: 1px solid var(--accent-mid);
   box-shadow: inset 0 0 0 1px rgba(157, 144, 71, 0.25), 0 14px 34px rgba(0, 0, 0, 0.72);
   border-radius: 6px;
-  padding: 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .modal-wide {
-  max-width: 1060px;
+  max-width: 1080px;
 }
 
 .modal-header {
+  flex-shrink: 0;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 10px;
   border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
+  padding-bottom: 6px;
 }
 
 .modal-header h3 {
@@ -1707,23 +1725,28 @@ body[data-sector-theme="endless"] {
 }
 
 .modal-desc {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .modal-footer {
+  flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .overclock-options {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  padding-right: 4px;
 }
 
 .overclock-option-card {
@@ -1732,7 +1755,7 @@ body[data-sector-theme="endless"] {
   border: 1px solid var(--ultimate);
   background: rgba(250, 204, 21, 0.06);
   color: var(--text);
-  padding: 10px;
+  padding: 9px;
   border-radius: 6px;
   cursor: pointer;
 }
@@ -1748,9 +1771,12 @@ body[data-sector-theme="endless"] {
 }
 
 .salvage-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 @media (max-width: 840px) {
@@ -1759,62 +1785,181 @@ body[data-sector-theme="endless"] {
   }
 }
 
+.salvage-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .salvage-col h4 {
-  margin: 0 0 8px;
+  flex-shrink: 0;
+  margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .salvage-pool-list,
 .salvage-allies-decks {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .salvage-card,
 .deck-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--panel-alt);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px;
+  padding: 9px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.deck-card.is-preview-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 14px rgba(140, 255, 255, 0.28);
+  background: rgba(18, 40, 52, 0.96);
 }
 
 .salvage-install-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
+}
+
+/* --- 既存パーツ詳細＆合計ボーナス・既存自我スペック表示 --- */
+.installed-parts-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: rgba(10, 15, 22, 0.72);
+  border: 1px solid rgba(65, 148, 148, 0.35);
+  border-radius: 4px;
+}
+
+.installed-parts-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.part-bonus-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.part-bonus-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.48);
+  color: #fde68a;
+}
+
+.installed-part-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  background: rgba(16, 23, 33, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 3px;
+}
+
+.installed-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.installed-part-desc {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.3;
 }
 
 .deck-ego-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 5px 7px;
   background: #0f1620;
   border: 1px solid var(--border);
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 11.5px;
+}
+
+.deck-ego-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.deck-ego-spec {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.replace-ego-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  white-space: normal;
+}
+
+.replace-ego-spec {
+  font-size: 10px;
+  font-weight: 400;
+  color: #e2e8f0;
 }
 
 .result-summary {
+  flex-shrink: 0;
   background: var(--panel-alt);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px;
+  padding: 9px;
 }
 
 .result-lost-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 220px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+}
+
+.rules-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .rules-body ul {
@@ -1822,29 +1967,34 @@ body[data-sector-theme="endless"] {
   padding-left: 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 /* --- 初期手札ドラフト --- */
 .draft-ally-preview {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px;
+  gap: 10px;
+  padding: 7px 10px;
   background: var(--panel-alt);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
 
 .draft-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-right: 2px;
 }
 
 @media (max-width: 840px) {
   .draft-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1855,17 +2005,25 @@ body[data-sector-theme="endless"] {
 }
 
 .draft-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   text-align: left;
   background: var(--panel-alt);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px;
+  padding: 7px 9px;
   color: var(--text);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
   transition: border-color 0.15s, background 0.15s;
+}
+
+.draft-card .skill-desc,
+.draft-card .panel-hint {
+  font-size: 11px;
+  line-height: 1.32;
 }
 
 .draft-card:hover {
@@ -1889,14 +2047,15 @@ body[data-sector-theme="endless"] {
 
 /* --- 整備ドック（休憩フェーズ） --- */
 .rest-actions-grid {
+  flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 @media (max-width: 920px) {
   .rest-actions-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1907,14 +2066,15 @@ body[data-sector-theme="endless"] {
 }
 
 .rest-action-card {
+  min-width: 0;
   background: var(--panel-alt);
   border: 1px solid var(--border-rust);
   border-radius: 5px;
-  padding: 9px;
+  padding: 7px 8px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 
 .rest-action-card.is-used {
@@ -1979,4 +2139,359 @@ body[data-sector-theme="endless"] {
 
 .key-guide-bar .key-hint {
   margin-left: 0;
+}
+
+/* --- デスクトップ向けゼロスクロール100vhコックピットレイアウト --- */
+@media (min-width: 901px) and (min-height: 620px) {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    padding: 6px 10px;
+    overflow: hidden;
+  }
+
+  #app {
+    height: 100%;
+    gap: 4px;
+  }
+
+  #top-bar,
+  #phase-flow,
+  #battle-stage,
+  #action-bar,
+  #combat-ticker,
+  #key-guide-bar,
+  #log-panel {
+    flex-shrink: 0;
+  }
+
+  #top-bar {
+    padding: 4px 10px;
+    gap: 6px;
+  }
+
+  #top-bar .btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  #phase-flow {
+    padding: 3px 8px;
+    gap: 4px;
+    font-size: 10.5px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .battle-stage {
+    height: clamp(120px, 16vh, 142px);
+  }
+
+  .stage-hud-top {
+    top: 5px;
+    left: 8px;
+    right: 8px;
+  }
+
+  .stage-hud-chip {
+    font-size: 10px;
+    padding: 1px 7px;
+  }
+
+  .stage-arena {
+    padding: 18px 20px 6px;
+  }
+
+  .stage-unit {
+    width: 74px;
+    gap: 2px;
+  }
+
+  .stage-unit:nth-child(2) {
+    margin-bottom: 5px;
+  }
+
+  .stage-unit:nth-child(3) {
+    margin-bottom: 2px;
+  }
+
+  .stage-unit.is-boss {
+    margin-bottom: 0;
+  }
+
+  .stage-unit-hud {
+    width: 72px;
+    padding: 1px 4px;
+    gap: 1px;
+  }
+
+  .stage-unit-hud-top {
+    font-size: 8.5px;
+  }
+
+  .stage-mini-bar {
+    height: 3px;
+  }
+
+  .stage-sprite-wrap {
+    width: 56px;
+    height: 56px;
+  }
+
+  .stage-sprite {
+    width: 52px;
+    height: 52px;
+  }
+
+  .stage-unit.is-boss .stage-sprite-wrap {
+    width: 64px;
+    height: 64px;
+  }
+
+  .stage-unit.is-boss .stage-sprite {
+    width: 60px;
+    height: 60px;
+  }
+
+  .stage-callout {
+    top: 24px;
+    font-size: 11px;
+    padding: 2px 10px;
+  }
+
+  #action-bar {
+    position: static;
+    padding: 4px 8px;
+    gap: 3px;
+  }
+
+  .status-banner {
+    min-height: 14px;
+  }
+
+  .item-btn {
+    padding: 3px 8px;
+  }
+
+  #parts-btn,
+  .btn-emergency {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  #execute-btn {
+    padding: 4px 12px;
+    font-size: 11.5px;
+  }
+
+  .combat-ticker {
+    padding: 3px 8px;
+    font-size: 11.5px;
+  }
+
+  .key-guide-bar {
+    padding: 2px 8px;
+    font-size: 10.5px;
+    gap: 3px 10px;
+  }
+
+  #battlefield {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 8px;
+  }
+
+  .column-panel {
+    min-height: 0;
+    padding: 5px 8px;
+    gap: 4px;
+    line-height: 1.25;
+  }
+
+  .panel-header {
+    padding-bottom: 3px;
+  }
+
+  .panel-header h2 {
+    font-size: 12px;
+  }
+
+  .unit-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 5px;
+    padding-right: 2px;
+  }
+
+  .unit-card {
+    padding: 4px 8px;
+    gap: 2px;
+  }
+
+  .unit-main-row {
+    gap: 8px;
+  }
+
+  .unit-body-col {
+    gap: 2px;
+  }
+
+  .pixel-frame {
+    width: 48px;
+    height: 48px;
+  }
+
+  .unit-name {
+    font-size: 12.5px;
+  }
+
+  .part-row-inline {
+    font-size: 10.5px;
+    gap: 3px;
+  }
+
+  .part-tag {
+    font-size: 9.5px;
+    padding: 0 5px;
+    line-height: 14px;
+  }
+
+  .skill-box {
+    padding: 3px 6px;
+    gap: 2px;
+  }
+
+  .skill-head {
+    font-size: 11.5px;
+  }
+
+  .skill-origin {
+    font-size: 10.5px;
+  }
+
+  #battlefield .skill-desc {
+    font-size: 11px;
+    line-height: 1.28;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .skill-footer {
+    font-size: 10.5px;
+  }
+
+  .target-chip,
+  .draw-opt-btn {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    line-height: 1.3;
+  }
+
+  .ego-details {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  .enemy-skills-preview {
+    padding: 2px 6px;
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .enemy-compact-meta {
+    font-size: 10.5px;
+  }
+
+  .empty-slot-card {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  #log-panel {
+    position: relative;
+    padding: 3px 6px;
+  }
+
+  .log-toggle-header {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  .battle-log {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 45;
+    height: 220px;
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.85);
+    border-color: var(--accent-mid);
+  }
+
+  .unit-list::-webkit-scrollbar,
+  .salvage-col::-webkit-scrollbar,
+  .draft-grid::-webkit-scrollbar,
+  .overclock-options::-webkit-scrollbar,
+  .rules-body::-webkit-scrollbar,
+  .result-lost-list::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .unit-list::-webkit-scrollbar-thumb,
+  .salvage-col::-webkit-scrollbar-thumb,
+  .draft-grid::-webkit-scrollbar-thumb,
+  .overclock-options::-webkit-scrollbar-thumb,
+  .rules-body::-webkit-scrollbar-thumb,
+  .result-lost-list::-webkit-scrollbar-thumb {
+    background: rgba(65, 148, 148, 0.55);
+    border-radius: 3px;
+  }
+
+  .unit-list::-webkit-scrollbar-track,
+  .salvage-col::-webkit-scrollbar-track,
+  .draft-grid::-webkit-scrollbar-track,
+  .overclock-options::-webkit-scrollbar-track,
+  .rules-body::-webkit-scrollbar-track,
+  .result-lost-list::-webkit-scrollbar-track {
+    background: rgba(8, 12, 18, 0.5);
+  }
+}
+
+/* --- 狭小画面・モバイル時の自然スクロールフォールバック --- */
+@media (max-width: 900px), (max-height: 619px) {
+  html,
+  body {
+    height: auto;
+    overflow: auto;
+  }
+
+  #app {
+    height: auto;
+  }
+
+  .battle-log {
+    position: static;
+    box-shadow: none;
+  }
+
+  .modal-card {
+    overflow-y: auto;
+  }
+
+  .salvage-layout {
+    overflow: visible;
+  }
+
+  .bars-dual-grid {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
 }
