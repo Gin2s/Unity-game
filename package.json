@@ -8,6 +8,7 @@
     "start": "electron .",
     "smoke": "node -e \"const {spawnSync}=require('child_process'); const r=spawnSync(require('electron'),['.'],{env:{...process.env,ARK_SMOKE_TEST:'1'},stdio:'inherit'}); process.exit(r.status??1);\"",
     "test": "node --test prototype/tests/engine.test.mjs",
+    "balance": "node prototype/tools/check_balance.mjs",
     "sprites": "node prototype/tools/generate_sprites.mjs",
     "backgrounds": "node prototype/tools/generate_backgrounds.mjs"
   },

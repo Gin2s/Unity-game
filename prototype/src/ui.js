@@ -45,6 +45,7 @@
       phaseFlow: doc.getElementById('phase-flow'),
       fullscreenBtn: doc.getElementById('fullscreen-btn'),
       keyGuideBar: doc.getElementById('key-guide-bar'),
+      recruitOfferTray: doc.getElementById('recruit-offer-tray'),
       battleStage: doc.getElementById('battle-stage'),
       stageBg: doc.getElementById('stage-bg'),
       stageSectorTag: doc.getElementById('stage-sector-tag'),
@@ -86,6 +87,8 @@
       overclockCancelBtn: doc.getElementById('overclock-cancel-btn'),
       salvagePanel: doc.getElementById('salvage-panel'),
       salvageSubtitle: doc.getElementById('salvage-subtitle'),
+      salvageRecruitWrap: doc.getElementById('salvage-recruit-wrap'),
+      salvageRecruitList: doc.getElementById('salvage-recruit-list'),
       salvagePoolList: doc.getElementById('salvage-pool-list'),
       salvagePartsList: doc.getElementById('salvage-parts-list'),
       salvageAlliesDecks: doc.getElementById('salvage-allies-decks'),
@@ -232,6 +235,127 @@
           el.classList.add('active-salvage');
         }
       });
+    }
+
+    /**
+     * 味方機体の世代・素体出力・ボス固有フレーム特性バッジを共通生成する
+     */
+    function renderAllyMetaBadgesHtml(ally) {
+      if (!ally) {
+        return '';
+      }
+      const tags = [];
+      if (ally.isBossUnit) {
+        tags.push('<span class="status-tag gen-badge is-boss-gen">★BOSS ' + escapeHtml(ally.genLabel || '') + '</span>');
+      } else if (ally.recruited && ally.genLabel) {
+        tags.push('<span class="status-tag gen-badge">' + escapeHtml(ally.genLabel) + '</span>');
+      }
+      if ((ally.framePowerBonus || 0) > 0) {
+        tags.push('<span class="status-tag tag-aim">出力+' + Math.round(ally.framePowerBonus * 100) + '%</span>');
+      }
+      if (ally.frameTrait) {
+        tags.push(
+          '<span class="status-tag boss-trait-tag" title="' +
+          escapeHtml(ally.frameTrait.name + '：' + ally.frameTrait.description) +
+          '">特性:' + escapeHtml(ally.frameTrait.shortName) + '</span>'
+        );
+      }
+      return tags.join(' ');
+    }
+
+    /**
+     * 同期確保候補の参戦／満員入替／見送り解体ボタン群を生成する
+     */
+    function renderRecruitOfferActionsHtml(offer, context) {
+      const livingAllies = engine.getLivingAllies(state);
+      const isFull = livingAllies.length >= data.CONFIG.MAX_ALLIES;
+      const isTray = context === 'tray';
+      const buttons = [];
+
+      if (!isFull) {
+        buttons.push(
+          '<button type="button" class="btn btn-small btn-primary" ' +
+          'data-offer-action="accept" data-offer-id="' + escapeHtml(offer.offerId) + '">' +
+          (isTray ? '＋ 即参戦 <kbd class="key-hint">Y</kbd>' : '＋ 味方に加える') +
+          '</button>'
+        );
+      } else {
+        livingAllies.forEach(function (ally) {
+          const partsCount = (ally.parts || []).length;
+          const hoverNote = partsCount > 0
+            ? ally.code + ' と入れ替え（装着パーツ ' + partsCount + '個は自動で所持品へ回収）'
+            : ally.code + ' と入れ替え';
+          buttons.push(
+            '<button type="button" class="btn btn-small btn-accent" ' +
+            'data-offer-action="replace" data-offer-id="' + escapeHtml(offer.offerId) + '" ' +
+            'data-replace-ally-id="' + escapeHtml(ally.id) + '" ' +
+            'data-preview-ally-id="' + escapeHtml(ally.id) + '" ' +
+            'title="' + escapeHtml(hoverNote) + '">' +
+            '入替:' + escapeHtml(ally.code) + (ally.isStarter ? '[初期]' : '') +
+            '</button>'
+          );
+        });
+      }
+
+      const healPct = Math.round(
+        (offer.isBoss ? (data.CONFIG.DISMANTLE_BOSS_HEAL_RATIO || 0.25) : (data.CONFIG.DISMANTLE_HEAL_RATIO || 0.12)) * 100
+      );
+      const highThreshold = data.CONFIG.DISMANTLE_HIGH_GEN_THRESHOLD || 3;
+      const itemLabel = (offer.isBoss || offer.gen >= highThreshold) ? '解除セル+1' : '再ドロー+1';
+      buttons.push(
+        '<button type="button" class="btn btn-small btn-ghost" ' +
+        'data-offer-action="dismantle" data-offer-id="' + escapeHtml(offer.offerId) + '">' +
+        '解体:全機+' + healPct + '%＆' + itemLabel + (isTray ? ' <kbd class="key-hint">X</kbd>' : '') +
+        '</button>'
+      );
+
+      return buttons.join('');
+    }
+
+    /**
+     * 戦闘中（PLAYERフェーズ）の非ブロッキング同期確保トレイを描画する
+     */
+    function renderRecruitOfferTray() {
+      if (!els.recruitOfferTray) {
+        return;
+      }
+      const offers = Array.isArray(state.recruitOffers) ? state.recruitOffers : [];
+      if (isBusy || state.phase !== 'PLAYER' || offers.length === 0) {
+        els.recruitOfferTray.classList.add('hidden');
+        els.recruitOfferTray.classList.remove('is-boss-offer');
+        els.recruitOfferTray.innerHTML = '';
+        return;
+      }
+
+      const offer = offers[0];
+      const powerPct = Math.round((offer.powerBonus || 0) * 100);
+      const moreCount = offers.length - 1;
+      const thumbCls = offer.iconPath ? 'pixel-sprite flipped' : 'pixel-sprite';
+      const thumbHtml = offer.iconPath
+        ? '<div class="pixel-frame recruit-mini-frame"><img class="' + thumbCls + '" src="' + escapeHtml(offer.iconPath) + '" alt="' + escapeHtml(offer.name) + '"></div>'
+        : '';
+      const genTagCls = offer.isBoss ? 'status-tag gen-badge is-boss-gen' : 'status-tag gen-badge';
+
+      els.recruitOfferTray.classList.remove('hidden');
+      els.recruitOfferTray.classList.toggle('is-boss-offer', Boolean(offer.isBoss));
+      els.recruitOfferTray.innerHTML =
+        '<div class="recruit-tray-info">' +
+          thumbHtml +
+          '<div class="recruit-tray-text">' +
+            '<strong>' + (offer.isBoss ? '★BOSS同期確保' : '⚡同期確保') + '</strong>' +
+            '<span>' + escapeHtml(offer.name) + '</span>' +
+            '<span class="' + genTagCls + '">' + escapeHtml(offer.genLabel) + '</span>' +
+            '<span class="panel-hint">HP ' + offer.hp + '/' + offer.maxHp + ' ・盾+' + offer.initShield + ' ・枠' + offer.egoSlots +
+              (powerPct > 0 ? ' ・出力+' + powerPct + '%' : '') + '</span>' +
+            (offer.frameTrait
+              ? '<span class="status-tag boss-trait-tag" title="' + escapeHtml(offer.frameTrait.name + '：' + offer.frameTrait.description) + '">特性:' + escapeHtml(offer.frameTrait.shortName) + '</span>'
+              : '') +
+            (moreCount > 0 ? '<span class="status-tag tag-aim">他+' + moreCount + '件</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="recruit-tray-actions">' +
+          renderRecruitOfferActionsHtml(offer, 'tray') +
+        '</div>';
     }
 
     function renderAllies() {
@@ -421,6 +545,7 @@
                     '<div class="unit-title-group">' +
                       '<span class="slot-badge ally-code">' + escapeHtml(ally.code) + '</span>' +
                       '<span class="unit-name" title="' + escapeHtml(ally.roleLabel) + '">' + escapeHtml(ally.name) + '</span>' +
+                      renderAllyMetaBadgesHtml(ally) +
                     '</div>' +
                     (isSelected ? '<span class="status-tag tag-aim">SELECTED</span>' : '') +
                   '</div>' +
@@ -509,6 +634,9 @@
             if (enemy.logicBomb) {
               statusTags.push('<span class="status-tag tag-bomb">論理爆弾SET</span>');
             }
+            if (enemy.syncAnchored) {
+              statusTags.push('<span class="status-tag tag-anchor">⚓同期固定</span>');
+            }
           }
 
           const skillsPreview = enemy.skills
@@ -555,7 +683,7 @@
                   '</div>' +
                   '<div class="enemy-skills-preview" title="ランダム行動技: ' + skillsPreview + '">行動: ' + skillsPreview + '</div>' +
                   '<div class="enemy-compact-meta">' +
-                    '<span>加入 <strong>' + syncPct + '%</strong> ' + syncBadge + '</span>' +
+                    '<span>加入 <strong>' + syncPct + '%</strong> ' + syncBadge + (enemy.isBoss ? ' <span class="panel-hint">(BOSS低確率)</span>' : '') + '</span>' +
                     '<span title="' + escapeHtml(dropPartTitle) + '">落(' + dropPct + '%): <strong>' + escapeHtml(dropPart ? dropPart.name : '-') + '</strong></span>' +
                     '<span>自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
                   '</div>' +
@@ -585,7 +713,10 @@
 
       const canAct = state.phase === 'PLAYER' && !isBusy && Boolean(selectedAlly);
 
-      const itemKeys = ['4', '5', '6', '7'];
+      const itemKeys = ['4', '5', '6', '7', '8'];
+      const hasUnanchoredEnemy = engine.getLivingEnemies(state).some(function (enemy) {
+        return !enemy.syncAnchored;
+      });
       els.itemButtons.innerHTML = Object.keys(data.ITEMS)
         .map(function (itemId, idx) {
           const itemDef = data.ITEMS[itemId];
@@ -595,7 +726,8 @@
             selectedAlly &&
             selectedAlly.turnAction &&
             selectedAlly.turnAction.overclocked;
-          const disabled = !canAct || count <= 0 || alreadyOverclocked;
+          const noAnchorTarget = itemId === 'sync_anchor' && !hasUnanchoredEnemy;
+          const disabled = !canAct || count <= 0 || alreadyOverclocked || noAnchorTarget;
           const keyBadge = itemKeys[idx] ? ' <kbd class="key-hint">' + itemKeys[idx] + '</kbd>' : '';
 
           return (
@@ -827,7 +959,7 @@
       return (
         '<div class="deck-card" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
           '<div class="unit-top">' +
-            '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+            '<div class="unit-title-group"><strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong> ' + renderAllyMetaBadgesHtml(ally) + '</div>' +
             '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我枠 ' + ally.egos.length + '/' + egoSlots + ' ｜ パーツ ' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '</span>' +
           '</div>' +
           renderInstalledPartsDetailHtml(ally, { allowUnequip: false }) +
@@ -908,6 +1040,43 @@
       }
 
       const livingAllies = engine.getLivingAllies(state);
+      const offers = Array.isArray(state.recruitOffers) ? state.recruitOffers : [];
+
+      if (els.salvageRecruitWrap && els.salvageRecruitList) {
+        els.salvageRecruitWrap.classList.toggle('hidden', offers.length === 0);
+        if (offers.length > 0) {
+          els.salvageRecruitList.innerHTML = offers
+            .map(function (offer) {
+              const initEgo = data.EGOS[offer.salvageEgoId];
+              const powerPct = Math.round((offer.powerBonus || 0) * 100);
+              const cardCls = offer.isBoss ? 'salvage-card is-boss-offer' : 'salvage-card';
+              return (
+                '<div class="' + cardCls + '">' +
+                  '<div class="unit-top">' +
+                    '<div class="unit-title-group">' +
+                      '<strong>' + (offer.isBoss ? '★BOSS同期確保: ' : '同期確保: ') + escapeHtml(offer.name) + '</strong>' +
+                      '<span class="status-tag gen-badge' + (offer.isBoss ? ' is-boss-gen' : '') + '">' + escapeHtml(offer.genLabel) + '</span>' +
+                      (offer.frameTrait
+                        ? '<span class="status-tag boss-trait-tag" title="' + escapeHtml(offer.frameTrait.description) + '">特性:' + escapeHtml(offer.frameTrait.name) + '(' + escapeHtml(offer.frameTrait.shortName) + ')</span>'
+                        : '') +
+                    '</div>' +
+                    '<span class="panel-hint">HP ' + offer.hp + '/' + offer.maxHp + ' ｜ 盾+' + offer.initShield + ' ｜ 枠' + offer.egoSlots +
+                      (powerPct > 0 ? ' ｜ 出力+' + powerPct + '%' : '') + '</span>' +
+                  '</div>' +
+                  (initEgo
+                    ? '<div class="panel-hint">初期自我: <strong>' + escapeHtml(initEgo.name) + '</strong>（' + escapeHtml(initEgo.normalSkill.name) + ' / ' + escapeHtml(initEgo.ultimateSkill.name) + '）</div>'
+                    : '') +
+                  '<div class="salvage-install-row">' +
+                    renderRecruitOfferActionsHtml(offer, 'salvage') +
+                  '</div>' +
+                '</div>'
+              );
+            })
+            .join('');
+        } else {
+          els.salvageRecruitList.innerHTML = '';
+        }
+      }
 
       if (state.salvagePool.length === 0) {
         els.salvagePoolList.innerHTML = '<div class="salvage-card">回収待ちの自我データはありません。先へ進めます。</div>';
@@ -1000,7 +1169,7 @@
           return (
             '<div class="deck-card" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
               '<div class="unit-top">' +
-                '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+                '<div class="unit-title-group"><strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong> ' + renderAllyMetaBadgesHtml(ally) + '</div>' +
                 '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + egoSlots + '</span>' +
               '</div>' +
               renderInstalledPartsDetailHtml(ally, { allowUnequip: false }) +
@@ -1096,7 +1265,7 @@
           return (
             '<div class="deck-card" data-deck-ally-id="' + escapeHtml(ally.id) + '">' +
               '<div class="unit-top">' +
-                '<strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong>' +
+                '<div class="unit-title-group"><strong>' + escapeHtml(ally.code) + ' ' + escapeHtml(ally.name) + '</strong> ' + renderAllyMetaBadgesHtml(ally) + '</div>' +
                 '<span class="panel-hint">HP ' + ally.hp + '/' + ally.maxHp + ' ｜ 自我 ' + ally.egos.length + '/' + egoSlots + ' ｜ パーツ ' + parts.length + '/' + data.CONFIG.MAX_PARTS_PER_ALLY + '</span>' +
               '</div>' +
               renderInstalledPartsDetailHtml(ally, { allowUnequip: true }) +
@@ -1517,6 +1686,7 @@
                   '</div>' +
                   '<div class="stage-mini-badges">' +
                     '<span class="stage-bug-pill">BUG ' + enemy.bugRate + '%</span>' +
+                    (enemy.syncAnchored ? '<span class="stage-anchor-pill" title="同期アンカー固定">⚓</span>' : '') +
                     (enemy.shield > 0
                       ? '<span class="stage-shd-pill">S+' + enemy.shield + '</span>'
                       : (enemy.logicBomb ? '<span class="stage-bug-pill">BOMB</span>' : '<span></span>')) +
@@ -1583,18 +1753,23 @@
           ['Enter', '新規出撃']
         ];
       } else if (state.phase === 'PLAYER') {
+        const offers = Array.isArray(state.recruitOffers) ? state.recruitOffers : [];
+        const hasFreeSlot = engine.getLivingAllies(state).length < data.CONFIG.MAX_ALLIES;
         items = [
           ['Enter / Space', 'コマンド実行'],
           ['1-3 / ↑↓', '味方選択'],
           ['A/B/C / ←→', '敵照準'],
           ['Q/E', '2回ドロー切替'],
-          ['4-7', 'アイテム'],
+          ['4-8', 'アイテム'],
           ['O', '非常解除'],
           ['P', '改造'],
           ['T', '速度'],
           ['L', 'ログ'],
           ['?', '説明']
         ];
+        if (offers.length > 0) {
+          items.unshift(hasFreeSlot ? ['Y/X', '同期即参戦/解体'] : ['X', '同期候補解体']);
+        }
       } else {
         items = [
           ['?', '仕様・操作説明']
@@ -1638,6 +1813,8 @@
       renderBattleStage();
       renderActionBar();
       renderCombatTicker();
+      renderKeyGuide();
+      renderRecruitOfferTray();
       renderAllies();
       renderEnemies();
       renderBattleLog();
@@ -1646,7 +1823,6 @@
       renderSalvageModal();
       renderRestModal();
       renderResultModal();
-      renderKeyGuide();
     }
 
     function openOverclockModal(ally, mode) {
@@ -1806,6 +1982,140 @@
           });
         }
         fx.callout = { text: 'GLITCH // 敵陣誤射', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_glitch_aoe') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
+        (ev.enemyHits || []).forEach(function (hit) {
+          if (hit.enemyId !== ev.enemyId) {
+            fx.unitAnimMap[hit.enemyId] = 'stage-hit';
+            fx.beams.push({ fromId: ev.enemyId, toId: hit.enemyId, color: '#e879f9', width: 2.5, curved: true });
+          }
+          if (hit.damage > 0) {
+            fx.popups.push({
+              unitId: hit.enemyId,
+              text: '-' + hit.damage + ' OVERFLOW',
+              variant: 'popup-glitch',
+              offsetY: 0
+            });
+          }
+        });
+        (ev.allyHits || []).forEach(function (hit) {
+          fx.unitAnimMap[hit.allyId] = 'stage-hit';
+          fx.beams.push({ fromId: ev.enemyId, toId: hit.allyId, color: '#f97316', width: 2.5, curved: true });
+          fx.popups.push({
+            unitId: hit.allyId,
+            text: '-' + (hit.damage || 0) + ' OVERFLOW',
+            variant: 'popup-dmg',
+            offsetY: 0
+          });
+          if (hit.lostNow) {
+            fx.popups.push({
+              unitId: hit.allyId,
+              text: 'SIGNAL LOST',
+              variant: 'popup-lost',
+              offsetY: -18
+            });
+          }
+        });
+        if (ev.bombDamage > 0) {
+          fx.popups.push({
+            unitId: ev.enemyId,
+            text: '-' + ev.bombDamage + ' BOMB',
+            variant: 'popup-glitch',
+            offsetY: -16
+          });
+        }
+        fx.shake = true;
+        fx.callout = ev.anyAllyLost
+          ? { text: 'SIGNAL LOST // 暴走放電で永久ロスト', cls: 'callout-lost' }
+          : { text: 'GLITCH // 過負荷暴走・敵味方全体放電！', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_glitch_expose') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
+        fx.popups.push({ unitId: ev.enemyId, text: 'CRASH! 脆弱', variant: 'popup-glitch', offsetY: 0 });
+        let offset = -16;
+        if (ev.strippedShield > 0) {
+          fx.popups.push({ unitId: ev.enemyId, text: '-' + ev.strippedShield + ' SHD', variant: 'popup-shield', offsetY: offset });
+          offset -= 16;
+        }
+        if (ev.bombDamage > 0) {
+          fx.popups.push({ unitId: ev.enemyId, text: '-' + ev.bombDamage + ' BOMB', variant: 'popup-glitch', offsetY: offset });
+        }
+        fx.callout = { text: 'GLITCH // 制御クラッシュ・防壁崩壊＆脆弱化！', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_glitch_spread') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
+        (ev.affected || []).forEach(function (aff) {
+          if (aff.enemyId !== ev.enemyId) {
+            fx.unitAnimMap[aff.enemyId] = 'stage-glitch-burst';
+            fx.beams.push({ fromId: ev.enemyId, toId: aff.enemyId, color: '#c084fc', width: 2.5, curved: true });
+          }
+          fx.popups.push({
+            unitId: aff.enemyId,
+            text: 'BUG +' + aff.added + '%',
+            variant: 'popup-hack',
+            offsetY: 0
+          });
+        });
+        if (ev.bombDamage > 0) {
+          fx.popups.push({
+            unitId: ev.enemyId,
+            text: '-' + ev.bombDamage + ' BOMB',
+            variant: 'popup-glitch',
+            offsetY: -16
+          });
+        }
+        fx.callout = { text: 'GLITCH // バグ汚染が敵陣へ伝播！', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_glitch_assist') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
+        if (ev.targetAllyId) {
+          fx.unitAnimMap[ev.targetAllyId] = 'stage-support-pulse';
+          fx.beams.push({ fromId: ev.enemyId, toId: ev.targetAllyId, color: '#38bdf8', width: 2.5, curved: true });
+          let offset = 0;
+          if (ev.shieldAdded > 0) {
+            fx.popups.push({
+              unitId: ev.targetAllyId,
+              text: '+' + ev.shieldAdded + ' SHD (誤送信)',
+              variant: 'popup-shield',
+              offsetY: offset
+            });
+            offset -= 16;
+          }
+          if (ev.healAdded > 0) {
+            fx.popups.push({
+              unitId: ev.targetAllyId,
+              text: '+' + ev.healAdded + ' HP',
+              variant: 'popup-heal',
+              offsetY: offset
+            });
+          }
+          if (!ev.shieldAdded && !ev.healAdded) {
+            fx.popups.push({
+              unitId: ev.targetAllyId,
+              text: 'SHD FULL',
+              variant: 'popup-shield',
+              offsetY: 0
+            });
+          }
+        }
+        if (ev.bombDamage > 0) {
+          fx.popups.push({
+            unitId: ev.enemyId,
+            text: '-' + ev.bombDamage + ' BOMB',
+            variant: 'popup-glitch',
+            offsetY: -16
+          });
+        }
+        fx.callout = { text: 'GLITCH // 識別エラー・味方へ防壁誤送信！', cls: 'callout-glitch' };
+      } else if (ev.type === 'enemy_recruit_offer') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-recruit-flash';
+        fx.popups.push({
+          unitId: ev.enemyId,
+          text: ev.isBoss ? '★ BOSS SYNC!' : 'SYNC LOCKED!',
+          variant: 'popup-recruit',
+          offsetY: 0
+        });
+        fx.callout = {
+          text: (ev.isBoss ? 'BOSS SYNC LOCKED // ' : 'SYNC LOCKED // ') + ev.name,
+          cls: 'callout-recruit'
+        };
       } else if (ev.type === 'enemy_recruited') {
         fx.unitAnimMap[ev.enemyId] = 'stage-recruit-flash';
         fx.unitAnimMap[ev.allyId] = 'stage-recruit-flash';
@@ -1856,6 +2166,35 @@
           activeFlashes[ev.enemyId] = 'flash-glitch';
           activeFlashes[ev.targetEnemyId] = 'flash-damage';
           tickerKind = 'glitch';
+        } else if (ev.type === 'enemy_glitch_aoe') {
+          activeFlashes[ev.enemyId] = 'flash-glitch';
+          (ev.enemyHits || []).forEach(function (hit) {
+            if (hit.enemyId !== ev.enemyId) {
+              activeFlashes[hit.enemyId] = 'flash-damage';
+            }
+          });
+          (ev.allyHits || []).forEach(function (hit) {
+            activeFlashes[hit.allyId] = 'flash-damage';
+          });
+          tickerKind = ev.anyAllyLost ? 'lost' : 'glitch';
+        } else if (ev.type === 'enemy_glitch_expose') {
+          activeFlashes[ev.enemyId] = 'flash-glitch';
+          tickerKind = 'glitch';
+        } else if (ev.type === 'enemy_glitch_spread') {
+          activeFlashes[ev.enemyId] = 'flash-glitch';
+          (ev.affected || []).forEach(function (aff) {
+            activeFlashes[aff.enemyId] = 'flash-glitch';
+          });
+          tickerKind = 'glitch';
+        } else if (ev.type === 'enemy_glitch_assist') {
+          activeFlashes[ev.enemyId] = 'flash-glitch';
+          if (ev.targetAllyId) {
+            activeFlashes[ev.targetAllyId] = 'flash-support';
+          }
+          tickerKind = 'glitch';
+        } else if (ev.type === 'enemy_recruit_offer') {
+          activeFlashes[ev.enemyId] = 'flash-recruit';
+          tickerKind = 'recruit';
         } else if (ev.type === 'enemy_recruited') {
           activeFlashes[ev.allyId] = 'flash-recruit';
           tickerKind = 'recruit';
@@ -2005,6 +2344,39 @@
         }
         const res = engine.useItem(state, itemId, selectedAlly.id);
         setStatus(res.ok ? res.message : res.error);
+        if (res.ok && itemId === 'sync_anchor') {
+          tickerKind = 'recruit';
+          tickerMessage = res.message;
+        }
+        render();
+      }
+
+      /**
+       * 非ブロッキング同期確保候補への参戦・満員入替・解体操作を共通実行する
+       */
+      function handleRecruitOfferAction(action, offerId, replaceAllyId) {
+        if (isBusy || (state.phase !== 'PLAYER' && state.phase !== 'SALVAGE')) {
+          return;
+        }
+        let res = null;
+        if (action === 'accept') {
+          res = engine.acceptRecruitOffer(state, offerId, {});
+        } else if (action === 'replace') {
+          res = engine.acceptRecruitOffer(state, offerId, { replaceAllyId: replaceAllyId });
+        } else if (action === 'dismantle') {
+          res = engine.dismantleRecruitOffer(state, offerId);
+        }
+        if (!res) {
+          return;
+        }
+        if (res.ok && res.ally) {
+          selectedAllyId = res.ally.id;
+        }
+        setStatus(res.ok ? res.message : res.error);
+        if (res.ok) {
+          tickerKind = action === 'dismantle' ? 'part' : 'recruit';
+          tickerMessage = res.message;
+        }
         render();
       }
 
@@ -2278,6 +2650,20 @@
       els.partsModalCloseBtn.addEventListener('click', closePartsModal);
       els.partsInventoryList.addEventListener('click', handlePartActionClick);
 
+      if (els.recruitOfferTray) {
+        els.recruitOfferTray.addEventListener('click', function (e) {
+          const btn = e.target.closest('[data-offer-action]');
+          if (!btn) {
+            return;
+          }
+          handleRecruitOfferAction(
+            btn.getAttribute('data-offer-action'),
+            btn.getAttribute('data-offer-id'),
+            btn.getAttribute('data-replace-ally-id')
+          );
+        });
+      }
+
       // 装着・組込ボタンにホバー／フォーカスした対象機体の既存パーツ・自我欄を連動強調する
       function bindAllyPreviewHighlight(modalEl) {
         if (!modalEl) {
@@ -2328,9 +2714,18 @@
       bindAllyPreviewHighlight(els.salvagePanel);
       bindAllyPreviewHighlight(els.restModal);
 
-      // サルベージ画面の組み込み・上書き・破棄・外す・パーツ装着
+      // サルベージ画面の同期確保選択・組み込み・上書き・破棄・外す・パーツ装着
       els.salvagePanel.addEventListener('click', function (e) {
         if (handlePartActionClick(e)) {
+          return;
+        }
+        const offerBtn = e.target.closest('[data-offer-action]');
+        if (offerBtn) {
+          handleRecruitOfferAction(
+            offerBtn.getAttribute('data-offer-action'),
+            offerBtn.getAttribute('data-offer-id'),
+            offerBtn.getAttribute('data-replace-ally-id')
+          );
           return;
         }
         const btn = e.target.closest('[data-salvage-action]');
@@ -2752,12 +3147,29 @@
           return;
         }
 
-        if (key === '4' || key === '5' || key === '6' || key === '7') {
+        if (key === '4' || key === '5' || key === '6' || key === '7' || key === '8') {
           e.preventDefault();
           const itemIds = Object.keys(data.ITEMS);
           const itemId = itemIds[Number(key) - 4];
           if (itemId) {
             doUseItem(itemId);
+          }
+          return;
+        }
+
+        if (key === 'y' || key === 'x') {
+          const offers = Array.isArray(state.recruitOffers) ? state.recruitOffers : [];
+          if (offers.length > 0) {
+            e.preventDefault();
+            const topOffer = offers[0];
+            if (key === 'x') {
+              handleRecruitOfferAction('dismantle', topOffer.offerId);
+            } else if (livingAllies.length < data.CONFIG.MAX_ALLIES) {
+              handleRecruitOfferAction('accept', topOffer.offerId);
+            } else {
+              setStatus('部隊が満員(' + data.CONFIG.MAX_ALLIES + '機)のため、上トレイから入れ替える味方または X で解体を選択してください。');
+              render();
+            }
           }
           return;
         }

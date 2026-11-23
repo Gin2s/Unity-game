@@ -1,15 +1,88 @@
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    const balance = require('../balance.js');
+    module.exports = factory(balance);
   } else {
-    root.ArkData = factory();
+    root.ArkData = factory(root.ArkBalance || {});
   }
-}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function (ArkBalance) {
   'use strict';
 
-  // ゲーム全体のバランス調整を1か所で管理するための定数群
-  const CONFIG = {
+  const balance = ArkBalance && typeof ArkBalance === 'object' ? ArkBalance : {};
+
+  // balance.js で一部項目が省略されても安全に動くようフォールバック用既定値を用意する
+  const DEFAULT_BUG_GLITCH = {
+    weights: {
+      void_whiff: 22,
+      misfire: 20,
+      aoe_overflow: 20,
+      expose_crash: 16,
+      bug_spread: 12,
+      mis_assist: 10
+    },
+    aoe_overflow: {
+      allyDamageRatio: 0.45,
+      allyMinDamage: 4,
+      enemyDamageRatio: 0.7,
+      enemyMinDamage: 6,
+      selfDamageRatio: 0.5,
+      selfMinDamage: 6
+    },
+    void_whiff: {
+      recoilChance: 0.4,
+      unstableAlwaysRecoil: true,
+      recoilDamageMultiplier: 0.85,
+      minRecoilDamage: 6
+    },
+    misfire: {
+      damageRatio: 0.8,
+      minDamage: 10,
+      preferOtherEnemy: true
+    },
+    expose_crash: {
+      stripShield: true,
+      vulnerableTurns: 1
+    },
+    bug_spread: {
+      spreadBugAdd: 18,
+      soloSelfBugAdd: 18
+    },
+    mis_assist: {
+      shieldAmount: 10,
+      healAmount: 0
+    }
+  };
+
+  function mergeBugGlitch(rawGlitch) {
+    const src = rawGlitch && typeof rawGlitch === 'object' ? rawGlitch : {};
+    const merged = {};
+    Object.keys(DEFAULT_BUG_GLITCH).forEach(function (sectionKey) {
+      merged[sectionKey] = Object.assign(
+        {},
+        DEFAULT_BUG_GLITCH[sectionKey],
+        src[sectionKey] && typeof src[sectionKey] === 'object' ? src[sectionKey] : {}
+      );
+    });
+    return merged;
+  }
+
+  function mergeKnownKeys(defaults, source) {
+    if (!source || typeof source !== 'object') {
+      return defaults;
+    }
+    const out = Object.assign({}, defaults);
+    Object.keys(defaults).forEach(function (key) {
+      const val = source[key];
+      if (val !== undefined && val !== null) {
+        out[key] = Array.isArray(val) ? val.slice() : val;
+      }
+    });
+    return out;
+  }
+
+  // ゲーム全体のバランス調整定数（本体は prototype/balance.js で管理しここで安全統合する）
+  const DEFAULT_CONFIG = {
     MAX_ALLIES: 3,
     BASE_EGO_SLOTS: 3,
     MAX_EGO_SLOTS: 6,
@@ -18,10 +91,18 @@
     BOSS_PART_DROP_CHANCE: 1.0,
     DRAFT_OFFER_COUNT: 6,
     DRAFT_PICK_COUNT: 3,
-    ENEMY_RECRUIT_BASE_CHANCE: 0.05,
+    ENEMY_RECRUIT_BASE_CHANCE: 0.075,
     ENEMY_RECRUIT_BUG_FACTOR: 0.0025,
     ENEMY_RECRUIT_LOGIC_BOMB_BONUS: 0.1,
     ENEMY_RECRUIT_MAX_CHANCE: 0.45,
+    BOSS_RECRUIT_RATE_MULTIPLIER: 0.35,
+    BOSS_RECRUIT_MAX_CHANCE: 0.30,
+    SYNC_ANCHOR_RECRUIT_BONUS: 0.15,
+    SYNC_ANCHOR_INITIAL_COUNT: 1,
+    SYNC_ANCHOR_BOSS_REWARD: 1,
+    DISMANTLE_HEAL_RATIO: 0.12,
+    DISMANTLE_BOSS_HEAL_RATIO: 0.25,
+    DISMANTLE_HIGH_GEN_THRESHOLD: 3,
     RECRUIT_HP_RATIO: 0.7,
     RECRUIT_INITIAL_SHIELD: 10,
     OVERCLOCK_POWER_MULTIPLIER: 1.35,
@@ -31,20 +112,21 @@
     VULNERABLE_MULTIPLIER: 1.35,
     HEAL_ITEM_AMOUNT: 22,
     NATURAL_ULTIMATE_CHANCE: 0.15,
-    GLITCH_VOID_RATIO: 0.65,
-    VOID_RECOIL_CHANCE: 0.7,
+    ENEMY_BASE_BUG_RATE_MULTIPLIER: 1.0,
+    GLITCH_VOID_RATIO: 0.22,
+    VOID_RECOIL_CHANCE: 0.4,
+    BUG_DECAY_PER_TURN: 8,
     LOGIC_BOMB_DAMAGE: 22,
     BETWEEN_WAVE_HEAL_RATIO: 0.1,
     MAX_SHIELD: 35,
-    MIN_BUG_RATE: 15,
-    MAX_BUG_RATE: 85,
+    MIN_BUG_RATE: 5,
+    MAX_BUG_RATE: 80,
     BOSS_WAVE: 4,
     BOSS_ENCOUNTER_CHANCES: [0, 0.35, 0.7, 1.0],
     MAX_ENCOUNTERS_PER_SECTOR: 4,
     REST_AUTO_HEAL_RATIO: 0.3,
     REST_ACTION_LIMIT: 2,
     REST_REINFORCE_MAX_HP_BONUS: 15,
-    // 後半の敵が柔らかくなりすぎないようセクター別HP・攻撃力倍率とボス初期防壁を設定
     SECTOR_SCALING: [
       { hpMult: 1.0, atkMult: 1.0, bossStartShield: 0 },
       { hpMult: 1.35, atkMult: 1.08, bossStartShield: 16 },
@@ -57,6 +139,71 @@
     ENDLESS_ATK_GROWTH: 1.12,
     ENDLESS_BOSS_START_SHIELD: 35
   };
+
+  const DEFAULT_RECRUIT_GENERATIONS = {
+    sectors: [
+      { gen: 1, label: 'Gen-1', maxHpCap: 95, hpScale: 0.90, powerBonus: 0.00, baseEgoSlots: 3, initShield: 8 },
+      { gen: 2, label: 'Gen-2', maxHpCap: 130, hpScale: 0.95, powerBonus: 0.08, baseEgoSlots: 3, initShield: 12 },
+      { gen: 3, label: 'Gen-3', maxHpCap: 165, hpScale: 0.95, powerBonus: 0.18, baseEgoSlots: 4, initShield: 16 },
+      { gen: 4, label: 'Gen-4', maxHpCap: 200, hpScale: 0.95, powerBonus: 0.28, baseEgoSlots: 4, initShield: 20 }
+    ],
+    endless: { gen: 5, label: 'Gen-EX', maxHpCap: 230, hpScale: 0.95, powerBonus: 0.35, baseEgoSlots: 4, initShield: 24 },
+    bossBonus: { maxHpBonus: 40, powerBonus: 0.15, minEgoSlots: 4, initShieldBonus: 8 }
+  };
+
+  function mergeRecruitGenerations(rawGen) {
+    const src = rawGen && typeof rawGen === 'object' ? rawGen : {};
+    const sectors = DEFAULT_RECRUIT_GENERATIONS.sectors.map(function (def, idx) {
+      const override = Array.isArray(src.sectors) && src.sectors[idx] && typeof src.sectors[idx] === 'object'
+        ? src.sectors[idx]
+        : {};
+      return Object.assign({}, def, override);
+    });
+    return {
+      sectors: sectors,
+      endless: Object.assign({}, DEFAULT_RECRUIT_GENERATIONS.endless, src.endless && typeof src.endless === 'object' ? src.endless : {}),
+      bossBonus: Object.assign({}, DEFAULT_RECRUIT_GENERATIONS.bossBonus, src.bossBonus && typeof src.bossBonus === 'object' ? src.bossBonus : {})
+    };
+  }
+
+  let CONFIG = mergeKnownKeys(DEFAULT_CONFIG, balance.BUG_SYSTEM);
+  CONFIG = mergeKnownKeys(CONFIG, balance.RECRUIT_AND_DROPS);
+  CONFIG = mergeKnownKeys(CONFIG, balance.COMBAT_AND_SLOTS);
+  CONFIG = mergeKnownKeys(CONFIG, balance.SECTOR_PROGRESSION);
+  CONFIG.BUG_GLITCH = mergeBugGlitch(balance.BUG_GLITCH);
+  CONFIG.RECRUIT_GENERATIONS = mergeRecruitGenerations(balance.RECRUIT_GENERATIONS);
+
+  // 旧定数キーを参照する既存ロジックやテストとの後方互換を保つ
+  CONFIG.VOID_RECOIL_CHANCE = CONFIG.BUG_GLITCH.void_whiff.recoilChance;
+  const rawWeights = CONFIG.BUG_GLITCH.weights || {};
+  const totalGlitchWeight = Object.keys(rawWeights).reduce(function (acc, k) {
+    const n = Number(rawWeights[k]);
+    return acc + (Number.isFinite(n) && n > 0 ? n : 0);
+  }, 0);
+  const voidWeight = Math.max(0, Number(rawWeights.void_whiff) || 0);
+  CONFIG.GLITCH_VOID_RATIO = totalGlitchWeight > 0 ? voidWeight / totalGlitchWeight : 1;
+
+  const ENEMY_BASE_BUG_RATES = Object.assign(
+    {},
+    balance.ENEMY_BASE_BUG_RATES && typeof balance.ENEMY_BASE_BUG_RATES === 'object'
+      ? balance.ENEMY_BASE_BUG_RATES
+      : {}
+  );
+
+  /**
+   * 敵テンプレートの基礎バグ度を balance.js の個別値・全体倍率・上下限で解決する
+   */
+  function resolveEnemyBaseBugRate(templateId, fallbackRate) {
+    const custom = ENEMY_BASE_BUG_RATES[templateId];
+    const base = typeof custom === 'number' && Number.isFinite(custom)
+      ? custom
+      : (typeof fallbackRate === 'number' && Number.isFinite(fallbackRate) ? fallbackRate : CONFIG.MIN_BUG_RATE);
+    const mult = typeof CONFIG.ENEMY_BASE_BUG_RATE_MULTIPLIER === 'number' && Number.isFinite(CONFIG.ENEMY_BASE_BUG_RATE_MULTIPLIER)
+      ? CONFIG.ENEMY_BASE_BUG_RATE_MULTIPLIER
+      : 1.0;
+    const scaled = Math.round(base * mult);
+    return Math.max(CONFIG.MIN_BUG_RATE, Math.min(CONFIG.MAX_BUG_RATE, scaled));
+  }
 
   // ボス撃破後の整備ドック（休憩フェーズ）で2つまで選べる整備アクション定義
   const REST_ACTIONS = {
@@ -72,7 +219,7 @@
       name: '戦術物資の緊急補充',
       shortName: '全アイテム+1',
       requiresAllyTarget: false,
-      description: '解除セル・再ドロー・ブースター・修復ゲルの全4アイテムを各1個補充する。'
+      description: '全アイテム（解除セル・再ドロー・ブースター・修復ゲル・同期アンカー）を各1個補充する。'
     },
     forge_part: {
       id: 'forge_part',
@@ -237,8 +384,94 @@
       initialCount: 1,
       waveReward: 1,
       description: '生存中の味方1機のHPを22回復する（永久ロストした機体には使用不可）。'
+    },
+    sync_anchor: {
+      id: 'sync_anchor',
+      name: '同期アンカー',
+      shortName: '同期アンカー',
+      targetKind: 'enemy',
+      initialCount: CONFIG.SYNC_ANCHOR_INITIAL_COUNT,
+      waveReward: CONFIG.SYNC_ANCHOR_BOSS_REWARD,
+      description:
+        '照準中の敵1体（ボス含む）へ同期ピンを打ち込み、撃破時の乗っ取り同期率を+' +
+        Math.round((CONFIG.SYNC_ANCHOR_RECRUIT_BONUS || 0.15) * 100) +
+        '%引き上げる（1体1回）。'
     }
   };
+
+  // ボス機体を低確率で鹵獲した際に備わる固有フレーム特性（パッシブ）
+  const BOSS_FRAME_TRAITS = {
+    scrap_titan: {
+      name: '廃鉄重装甲炉',
+      shortName: '毎T盾+10',
+      effects: { turnStartShield: 10 },
+      description: '毎ターン開始時に自動でシールド+10を展開する。'
+    },
+    worm_mother: {
+      name: '寄生演算母核',
+      shortName: 'ハック+8/大技+8%',
+      effects: { hackBugBonus: 8, ultimateChanceBonus: 0.08 },
+      description: 'ハック時バグ度+8%、偶発★大技率+8%。'
+    },
+    valkyrie_frame: {
+      name: '高速戦乙女演算',
+      shortName: '常時2回ドロー',
+      effects: { drawCountBonus: 1 },
+      description: 'パーツなしで毎ターン2回ドローして技を選択できる。'
+    },
+    ark_zero: {
+      name: '中枢支配権限',
+      shortName: '出力+20%/毎T盾+8',
+      effects: { powerBonus: 0.2, turnStartShield: 8 },
+      description: '全技出力+20%、毎ターン開始時にシールド+8を展開する。'
+    }
+  };
+
+  /**
+   * 撃破時のセクター世代・ボス種別に応じて鹵獲機体のスペックと固有特性を算出する
+   */
+  function getRecruitSpecForEnemy(enemy, waveNumber) {
+    const gens = CONFIG.RECRUIT_GENERATIONS || DEFAULT_RECRUIT_GENERATIONS;
+    const wave = Math.max(1, Math.round(waveNumber || 1));
+    const baseSpec = wave <= gens.sectors.length
+      ? gens.sectors[wave - 1]
+      : gens.endless;
+    const isBoss = Boolean(enemy && enemy.isBoss);
+    const bossBonus = gens.bossBonus || DEFAULT_RECRUIT_GENERATIONS.bossBonus;
+
+    const maxHpCap = baseSpec.maxHpCap + (isBoss ? bossBonus.maxHpBonus : 0);
+    const scaledEnemyHp = Math.round((enemy ? enemy.maxHp : 60) * baseSpec.hpScale) + (isBoss ? bossBonus.maxHpBonus : 0);
+    const maxHp = Math.min(maxHpCap, Math.max(60, scaledEnemyHp));
+    const hp = Math.max(1, Math.round(maxHp * CONFIG.RECRUIT_HP_RATIO));
+    const initShield = Math.min(CONFIG.MAX_SHIELD, baseSpec.initShield + (isBoss ? bossBonus.initShieldBonus : 0));
+    const powerBonus = Number((baseSpec.powerBonus + (isBoss ? bossBonus.powerBonus : 0)).toFixed(4));
+    const egoSlots = Math.min(
+      CONFIG.MAX_EGO_SLOTS,
+      isBoss ? Math.max(baseSpec.baseEgoSlots, bossBonus.minEgoSlots) : baseSpec.baseEgoSlots
+    );
+
+    const rawTrait = isBoss && enemy && enemy.templateId ? BOSS_FRAME_TRAITS[enemy.templateId] : null;
+    const frameTrait = rawTrait
+      ? {
+          name: rawTrait.name,
+          shortName: rawTrait.shortName,
+          effects: Object.assign({}, rawTrait.effects),
+          description: rawTrait.description
+        }
+      : null;
+
+    return {
+      gen: baseSpec.gen,
+      genLabel: baseSpec.label,
+      maxHp: maxHp,
+      hp: hp,
+      initShield: initShield,
+      powerBonus: powerBonus,
+      egoSlots: egoSlots,
+      isBossUnit: isBoss,
+      frameTrait: frameTrait
+    };
+  }
 
   // 初期自我9種＋敵から回収できる自我12種（計21種）
   // 通常時は出力が抑えられた通常技だが、リミッター解除時は「本来の実力（★大技）」を出せる設計
@@ -1840,6 +2073,12 @@
     }
   };
 
+  // バランスシート(balance.js)の基礎バグ度と全体倍率を全テンプレートへ反映する
+  Object.keys(ENEMY_TEMPLATES).forEach(function (tplId) {
+    const tpl = ENEMY_TEMPLATES[tplId];
+    tpl.baseBugRate = resolveEnemyBaseBugRate(tplId, tpl.baseBugRate);
+  });
+
   // 全4セクター（進むにつれ出現敵種が 4 -> 7 -> 11 -> 15 -> 全19種 へ段階拡大する）
   const WAVES = [
     {
@@ -2088,6 +2327,7 @@
         bugRate: tpl.baseBugRate,
         vulnerableTurns: 0,
         logicBomb: false,
+        syncAnchored: false,
         salvageEgoId: tpl.salvageEgoId,
         dropPartId: tpl.dropPartId,
         isBoss: Boolean(tpl.isBoss),
@@ -2116,6 +2356,7 @@
   }
 
   return {
+    BALANCE: balance,
     CONFIG: CONFIG,
     SECTOR_THEMES: SECTOR_THEMES,
     REST_ACTIONS: REST_ACTIONS,
@@ -2123,6 +2364,7 @@
     EMPTY_SLOT_SKILL: EMPTY_SLOT_SKILL,
     ITEMS: ITEMS,
     PARTS: PARTS,
+    BOSS_FRAME_TRAITS: BOSS_FRAME_TRAITS,
     EGOS: EGOS,
     INITIAL_ALLIES: INITIAL_ALLIES,
     ENEMY_TEMPLATES: ENEMY_TEMPLATES,
@@ -2130,6 +2372,8 @@
     ENEMY_SLOTS: ENEMY_SLOTS,
     cloneEgo: cloneEgo,
     clonePart: clonePart,
+    resolveEnemyBaseBugRate: resolveEnemyBaseBugRate,
+    getRecruitSpecForEnemy: getRecruitSpecForEnemy,
     getWaveEnemyPool: getWaveEnemyPool,
     createWaveEnemies: createWaveEnemies
   };

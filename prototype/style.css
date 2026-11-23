@@ -1218,6 +1218,87 @@ body[data-sector-theme="endless"] {
   color: #8cffff;
 }
 
+.tag-anchor {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.gen-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #7dd3fc;
+}
+
+.gen-badge.is-boss-gen {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: #facc15;
+  color: #fef08a;
+}
+
+.boss-trait-tag {
+  background: rgba(192, 132, 252, 0.2);
+  border-color: rgba(192, 132, 252, 0.7);
+  color: #f3e8ff;
+}
+
+.stage-anchor-pill {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+/* --- 非ブロッキング同期確保トレイ（戦闘中の即参戦・入替・解体選択） --- */
+.recruit-offer-tray {
+  background: linear-gradient(90deg, rgba(15, 36, 46, 0.94), rgba(14, 21, 32, 0.95));
+  border: 1px solid rgba(140, 255, 255, 0.55);
+  border-left: 3px solid #8cffff;
+  border-radius: 5px;
+  padding: 4px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.recruit-offer-tray.is-boss-offer,
+.salvage-card.is-boss-offer {
+  border-color: rgba(250, 204, 21, 0.8);
+  border-left: 3px solid #facc15;
+  background: linear-gradient(90deg, rgba(46, 34, 12, 0.92), rgba(16, 20, 29, 0.95));
+}
+
+.recruit-tray-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.recruit-mini-frame {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.recruit-tray-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.recruit-tray-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .sync-row {
   display: flex;
   align-items: center;
@@ -2189,6 +2270,7 @@ body[data-sector-theme="endless"] {
   #action-bar,
   #combat-ticker,
   #key-guide-bar,
+  #recruit-offer-tray,
   #log-panel {
     flex-shrink: 0;
   }
@@ -2298,7 +2380,13 @@ body[data-sector-theme="endless"] {
   }
 
   .item-btn {
+    padding: 3px 6px;
+  }
+
+  .recruit-offer-tray {
     padding: 3px 8px;
+    font-size: 11px;
+    gap: 6px;
   }
 
   #parts-btn,

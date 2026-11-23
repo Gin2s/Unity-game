@@ -90,6 +90,9 @@
     <!-- キーボード操作ガイドバー（現在フェーズに応じたショートカット案内） -->
     <div id="key-guide-bar" class="key-guide-bar" aria-live="polite"></div>
 
+    <!-- 非ブロッキング同期確保トレイ（撃破した敵の即参戦・入替・解体を戦闘テンポを止めず選択） -->
+    <section id="recruit-offer-tray" class="recruit-offer-tray hidden" aria-live="polite"></section>
+
     <!-- バトルフィールド：左に味方機体、右に敵A・B・C -->
     <main id="battlefield">
       <section id="allies-panel" class="column-panel">
@@ -172,6 +175,10 @@
         </div>
         <div class="salvage-layout">
           <div class="salvage-col">
+            <div id="salvage-recruit-wrap" class="hidden">
+              <h4>同期確保した敵機体（味方加入・入替・解体）</h4>
+              <div id="salvage-recruit-list" class="salvage-pool-list"></div>
+            </div>
             <h4>回収された敵バックアップ自我</h4>
             <div id="salvage-pool-list" class="salvage-pool-list"></div>
             <h4>拾得した改造パーツ（任意で機体に装着）</h4>
@@ -265,15 +272,16 @@
             <li><strong>2. 改造パーツ &amp; 分母拡張・性能確認:</strong> 敵を倒すと一定確率（ボスは100%）で改造パーツを拾得します。パーツで<strong>自我枠分母+1（最大6）</strong>、<strong>最大HP+30</strong>、<strong>1ターン2回ドロー</strong>などの強化ができ、改造・回収・整備ドックの各画面では右欄で既存パーツの詳細性能・合計ボーナスと既存自我の技構成を確認しながら組み込めます。</li>
             <li><strong>3. セクター複数戦 &amp; 予兆％ランダムボス:</strong> 各セクターでは複数回の戦闘を行い、次戦のBOSS接近率（1戦目後35% → 2戦目後70% → 3戦目後100%確定）に応じて各セクター固有ボスが出現します。</li>
             <li><strong>4. 整備ドック（休憩フェーズ）:</strong> ボス撃破後に進入し、全機HP30%自動修復に加えて<strong>戦闘中は外せないパーツの自由な取り外し・機体間移植</strong>と、4種の整備メニュー（全修復・物資補充・パーツ精製・最大HP強化）から2つを選択できます。</li>
-            <li><strong>5. アイテム・非常解除 &amp; 回復自動照準:</strong> 解除セルで★大技(1.35倍)を装填、セルが無い時も<strong>非常解除（最大HPの25%消費・パーツで軽減可）</strong>で★大技(1.45倍)を強制発動できます。単体回復・シールド支援技は<strong>HP＋シールド合計が最小の味方</strong>へ自動照準し、実行直前・味方行動後の変化にも自動追従します（手動切替も可）。</li>
-            <li><strong>6. バグ行動・乗っ取り同期・永久ロスト＆敵種拡大:</strong> 敵はバグ度に応じて空振り自滅・誤射し、撃破時の乗っ取り加入（最大45%・上限3体）や味方HP0での<strong>永久ロスト（残骸はリスト下部へ格納）</strong>が発生します。またセクターが進むほど出現する敵バリエーション（4→7→11→15→全19種＋固有ボス）が増えていきます。</li>
-            <li><strong>7. キーボード操作:</strong> <code>Enter</code> / <code>Space</code> で実行・決定、<code>1-3</code>（<code>↑/↓</code>）で味方選択、<code>A/B/C</code>（<code>←/→</code>）で敵照準、<code>Q/E</code> で2回ドロー切替、<code>4-7</code> でアイテム、<code>O</code> で非常解除、<code>P</code> で改造、<code>T</code> で演出速度、<code>L</code> でログ開閉、<code>Esc</code> でモーダルを閉じられます。</li>
+            <li><strong>5. アイテム・同期アンカー &amp; 回復自動照準:</strong> 解除セルで★大技(1.35倍)、<strong>非常解除</strong>でHP消費★大技(1.45倍)、<strong>同期アンカー</strong>（<code>8</code>）でボス含む敵1体の乗っ取り同期率を+15%底上げできます。単体回復・シールド支援はHP＋シールド合計が最小の味方へ自動追従します。</li>
+            <li><strong>6. バグ6系統・即参戦選択・世代強化・ボス鹵獲:</strong> 敵は6系統のバグ誤作動（暴走全体攻撃含む）を起こします。撃破時の乗っ取り成功時は上部トレイへ「同期確保」され、戦闘中に<strong>1クリック/<code>Y</code>で即参戦（同ターン即行動）</strong>・満員時は<strong>既存機と入替（装着パーツ自動回収）</strong>・見送り時は<strong>解体（全機回復＋物資補給）</strong>を選択可。後半世代（Gen-2〜4）ほど高能力で、低確率ながら<strong>ボス（固有特性付き）</strong>も味方にできます。バランス調整は <code>prototype/balance.js</code> で行えます。</li>
+            <li><strong>7. キーボード操作:</strong> <code>Enter</code> / <code>Space</code> で実行・決定、<code>1-3</code>（<code>↑/↓</code>）で味方選択、<code>A/B/C</code>（<code>←/→</code>）で敵照準、<code>Q/E</code> で2回ドロー切替、<code>4-8</code> でアイテム（<code>8</code>は同期アンカー）、<code>Y/X</code> で同期候補即参戦/解体、<code>O</code> で非常解除、<code>P</code> で改造、<code>T</code> で演出速度、<code>L</code> でログ開閉、<code>Esc</code> でモーダル閉じ。</li>
           </ul>
         </div>
       </div>
     </div>
   </div>
 
+  <script src="balance.js"></script>
   <script src="src/data.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/ui.js"></script>
