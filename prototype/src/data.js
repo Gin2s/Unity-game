@@ -95,6 +95,7 @@
     ENEMY_RECRUIT_BUG_FACTOR: 0.0025,
     ENEMY_RECRUIT_LOGIC_BOMB_BONUS: 0.1,
     ENEMY_RECRUIT_MAX_CHANCE: 0.45,
+    FIRST_RECRUIT_GUARANTEE_UNTIL_ENCOUNTER: 1,
     BOSS_RECRUIT_RATE_MULTIPLIER: 0.35,
     BOSS_RECRUIT_MAX_CHANCE: 0.30,
     SYNC_ANCHOR_RECRUIT_BONUS: 0.15,
@@ -314,6 +315,34 @@
       shortName: '毎T盾+8',
       effects: { turnStartShield: 8 },
       description: '装着時および毎ターン開始時にシールド+8を自動展開。'
+    },
+    noise_converter: {
+      id: 'noise_converter',
+      name: 'ノイズ変換コンバータ',
+      shortName: 'ノイズ→盾+14/威+10',
+      effects: { noiseShieldBonus: 14, noisePowerBonus: 10 },
+      description: 'ノイズ技・空き枠・ジャミング実行時、威力+10かつ自身にシールド+14を変換展開。'
+    },
+    glitch_harvester: {
+      id: 'glitch_harvester',
+      name: 'バグ共鳴ハーベスタ',
+      shortName: 'バグ暴走で全機HP+6',
+      effects: { glitchSquadHeal: 6 },
+      description: '敵がバグ誤作動を起こすたび、生存中の味方全体のHPを+6修復する（重複可）。'
+    },
+    vuln_amplifier: {
+      id: 'vuln_amplifier',
+      name: '弱点解析モジュール',
+      shortName: '脆弱+25%/大技+5%',
+      effects: { vulnerableExtraBonus: 0.25, ultimateChanceBonus: 0.05 },
+      description: '脆弱状態の敵への与ダメージ倍率を+25%（1.35x→1.60x）、偶発★大技率+5%。'
+    },
+    shield_surge_coil: {
+      id: 'shield_surge_coil',
+      name: '防壁連動コイル',
+      shortName: '盾10+で威+25%/毎T盾+4',
+      effects: { shieldedPowerBonus: 0.25, turnStartShield: 4 },
+      description: '毎ターン開始時にシールド+4。自身のシールドが10以上の間、全技の威力・効果+25%。'
     }
   };
 
@@ -349,6 +378,26 @@
     isEmptySlot: true,
     isUltimate: false,
     description: '【未搭載枠】自我が入っていないスロット。敵1体にわずか8ダメージ。回収した自我で枠を埋めよう。'
+  };
+
+  // 敵のジャミング攻撃によって味方の次ターンドロー枠が1ターンだけ汚染されたときに差し込まれる妨害技
+  const JAMMED_SLOT_SKILL = {
+    id: 'jammed_slot_noise',
+    name: '通信ジャミング（汚染）',
+    type: 'attack',
+    targetType: 'single_enemy',
+    power: 6,
+    shield: 0,
+    heal: 0,
+    bugDelta: 0,
+    vulnerableTurns: 0,
+    applyLogicBomb: false,
+    ignoreShield: false,
+    isNoise: true,
+    isEmptySlot: false,
+    isJammed: true,
+    isUltimate: false,
+    description: '【ジャミング汚染】敵の妨害波でスロットが汚染された。敵1体に6ダメージ（再ドロー・解除セル・ノイズ変換で対処可）。'
   };
 
   // アイテム定義（プレイヤー・フェーズで任意に使用可能）
@@ -1264,38 +1313,39 @@
       name: 'アーク・ゼロ中枢 [サルベージ]',
       role: 'chaos',
       source: 'enemy',
-      description: '中枢ボスから抜き取った最高位の自我。全敵を焼き払いバグで満たす。',
+      description: '中枢ボスから抜き取った最高位の自我。自機反動を代償に全敵を焼き払いバグで満たす。',
       normalSkill: {
         id: 'ego_ark_zero_n',
         name: '支配コード照射',
         type: 'attack',
         targetType: 'all_enemies',
-        power: 22,
+        power: 42,
         shield: 0,
         heal: 0,
         bugDelta: 20,
         vulnerableTurns: 1,
         applyLogicBomb: false,
         ignoreShield: false,
+        selfRecoil: 12,
         isNoise: false,
         isUltimate: false,
-        description: '敵全体に22ダメージ＋バグ度+20%＋脆弱(1T)。'
+        description: '敵全体に42ダメージ＋バグ度+20%＋脆弱(1T)（反動：自機HP-12・最低HP1残し）。'
       },
       ultimateSkill: {
         id: 'ego_ark_zero_u',
         name: '★創世オーバーライト',
         type: 'attack',
         targetType: 'all_enemies',
-        power: 56,
+        power: 64,
         shield: 0,
         heal: 0,
-        bugDelta: 35,
+        bugDelta: 25,
         vulnerableTurns: 2,
         applyLogicBomb: true,
         ignoreShield: true,
         isNoise: false,
         isUltimate: true,
-        description: '敵全体にシールド貫通56ダメージ＋バグ度+35%＋脆弱(2T)＋論理爆弾付与。'
+        description: '敵全体にシールド貫通64ダメージ＋バグ度+25%＋脆弱(2T)＋論理爆弾付与。'
       }
     },
     ego_scrap_titan: {
@@ -1615,38 +1665,38 @@
       name: '解体鋸AI [サルベージ]',
       role: 'attack',
       source: 'enemy',
-      description: 'クローラー機の粉砕ルーチン。高打点の単体・範囲斬撃を繰り出す。',
+      description: 'クローラー機の粉砕ルーチン。通常時はノイズ暴発のリスクがある一方、★大技の制圧力が極めて高い。',
       normalSkill: {
         id: 'ego_shredder_n',
-        name: '双刃クロス斬',
+        name: '暴走空転ノイズ',
         type: 'attack',
         targetType: 'single_enemy',
-        power: 30,
+        power: 10,
         shield: 0,
         heal: 0,
         bugDelta: 0,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: false,
-        isNoise: false,
+        isNoise: true,
         isUltimate: false,
-        description: '敵1体に30ダメージ。'
+        description: '【暴走ノイズ】刃が空転し敵1体に10ダメージ。超火力★大技狙いのハイリスク自我。'
       },
       ultimateSkill: {
         id: 'ego_shredder_u',
         name: '★全周シュレッド嵐',
         type: 'attack',
         targetType: 'all_enemies',
-        power: 44,
+        power: 58,
         shield: 0,
         heal: 0,
         bugDelta: 0,
-        vulnerableTurns: 1,
+        vulnerableTurns: 2,
         applyLogicBomb: false,
-        ignoreShield: false,
+        ignoreShield: true,
         isNoise: false,
         isUltimate: true,
-        description: '敵全体に44ダメージ＋脆弱(1T)。'
+        description: '敵全体にシールド貫通58ダメージ＋脆弱(2T)。'
       }
     },
     ego_prism: {
@@ -1693,29 +1743,30 @@
       name: '虚無刈取AI [サルベージ]',
       role: 'attack',
       source: 'enemy',
-      description: '中枢防衛型死神機体の処刑自我。防壁を無視して中核を刈り取る。',
+      description: '中枢防衛型死神機体の処刑自我。自機への反動と引き換えに防壁を貫通する超威力を放つ。',
       normalSkill: {
         id: 'ego_reaper_n',
-        name: 'ゼロ除算サイズ',
+        name: '虚無逆流サイズ',
         type: 'attack',
         targetType: 'single_enemy',
-        power: 34,
+        power: 44,
         shield: 0,
         heal: 0,
         bugDelta: 10,
         vulnerableTurns: 0,
         applyLogicBomb: false,
         ignoreShield: true,
+        selfRecoil: 14,
         isNoise: false,
         isUltimate: false,
-        description: '敵1体にシールド貫通34ダメージ＋バグ度+10%。'
+        description: '敵1体にシールド貫通44ダメージ＋バグ度+10%（反動：自機HP-14・最低HP1残し）。'
       },
       ultimateSkill: {
         id: 'ego_reaper_u',
         name: '★虚無終焉リープ',
         type: 'attack',
         targetType: 'single_enemy',
-        power: 88,
+        power: 105,
         shield: 0,
         heal: 0,
         bugDelta: 0,
@@ -1724,7 +1775,7 @@
         ignoreShield: true,
         isNoise: false,
         isUltimate: true,
-        description: '敵1体にシールド貫通88ダメージ＋脆弱(2T)。'
+        description: '敵1体にシールド貫通105ダメージ＋脆弱(2T)。'
       }
     }
   };
@@ -1769,7 +1820,7 @@
       iconPath: 'visual/enemies/jammer_bit.png',
       skills: [
         { id: 'jb_1', name: 'スパーク照射', power: 12, recoilPower: 9, shield: 0, unstable: false },
-        { id: 'jb_2', name: '高圧ジャミング波', power: 16, recoilPower: 12, shield: 6, unstable: true },
+        { id: 'jb_2', name: '高圧ジャミング波', power: 12, recoilPower: 12, shield: 4, jamAlly: true, unstable: true },
         { id: 'jb_3', name: '不規則レーザー', power: 14, recoilPower: 10, shield: 0, unstable: false }
       ]
     },
@@ -1793,7 +1844,7 @@
       hp: 68,
       baseBugRate: 26,
       salvageEgoId: 'ego_sniper',
-      dropPartId: 'overclock_capacitor',
+      dropPartId: 'vuln_amplifier',
       iconPath: 'visual/enemies/glitch_sniper.png',
       skills: [
         { id: 'gs_1', name: '精密ライフル', power: 20, recoilPower: 13, shield: 0, unstable: false },
@@ -1807,11 +1858,11 @@
       hp: 72,
       baseBugRate: 34,
       salvageEgoId: 'ego_bomber',
-      dropPartId: 'memory_expander',
+      dropPartId: 'glitch_harvester',
       iconPath: 'visual/enemies/logic_bomber.png',
       skills: [
         { id: 'lb_1', name: '不安定ミサイル', power: 19, recoilPower: 15, shield: 0, unstable: true },
-        { id: 'lb_2', name: '焼夷クラスター', power: 16, recoilPower: 12, shield: 0, unstable: false },
+        { id: 'lb_2', name: '焼夷クラスター', power: 11, recoilPower: 12, shield: 0, targetType: 'all_allies', unstable: false },
         { id: 'lb_3', name: '自爆突撃シークエンス', power: 26, recoilPower: 21, shield: 0, unstable: true }
       ]
     },
@@ -1825,7 +1876,7 @@
       iconPath: 'visual/enemies/mend_spider.png',
       skills: [
         { id: 'ms_1', name: '溶断アーム', power: 17, recoilPower: 11, shield: 0, unstable: false },
-        { id: 'ms_2', name: '緊急バリア＆酸弾', power: 14, recoilPower: 10, shield: 14, unstable: false },
+        { id: 'ms_2', name: '修復ナノボット散布', power: 0, recoilPower: 10, shield: 8, allyHeal: 24, unstable: false },
         { id: 'ms_3', name: '過剰放電ショック', power: 22, recoilPower: 16, shield: 0, unstable: true }
       ]
     },
@@ -1835,7 +1886,7 @@
       hp: 94,
       baseBugRate: 26,
       salvageEgoId: 'ego_corruptor',
-      dropPartId: 'hijack_antenna',
+      dropPartId: 'glitch_harvester',
       iconPath: 'visual/enemies/virus_hound.png',
       skills: [
         { id: 'vh_1', name: '牙撃コマンド', power: 22, recoilPower: 14, shield: 0, unstable: false },
@@ -1853,7 +1904,7 @@
       iconPath: 'visual/enemies/overload_core.png',
       skills: [
         { id: 'oc_1', name: 'アーク放電', power: 21, recoilPower: 16, shield: 0, unstable: false },
-        { id: 'oc_2', name: '磁気嵐バースト', power: 30, recoilPower: 22, shield: 0, unstable: true },
+        { id: 'oc_2', name: '磁気嵐バースト', power: 20, recoilPower: 22, shield: 0, targetType: 'all_allies', unstable: true },
         { id: 'oc_3', name: 'コア・スパーク', power: 24, recoilPower: 18, shield: 10, unstable: true }
       ]
     },
@@ -1894,7 +1945,7 @@
       dropPartId: 'auto_barrier_unit',
       iconPath: 'visual/enemies/aegis_sentinel.png',
       skills: [
-        { id: 'as_1', name: '防衛シールド展開撃', power: 20, recoilPower: 13, shield: 18, unstable: false },
+        { id: 'as_1', name: '中枢防壁プロトコル', power: 12, recoilPower: 13, shield: 12, allyShield: 18, unstable: false },
         { id: 'as_2', name: '制裁ビーム', power: 27, recoilPower: 16, shield: 0, unstable: false },
         { id: 'as_3', name: '過負荷ランス', power: 32, recoilPower: 20, shield: 0, unstable: true }
       ]
@@ -1910,7 +1961,7 @@
       iconPath: 'visual/enemies/ark_zero.png',
       skills: [
         { id: 'az_1', name: 'システム・パージ砲', power: 30, recoilPower: 20, shield: 0, unstable: false },
-        { id: 'az_2', name: '終末オーバークロック', power: 40, recoilPower: 26, shield: 0, unstable: true },
+        { id: 'az_2', name: '終末オーバークロック', power: 26, recoilPower: 26, shield: 0, targetType: 'all_allies', unstable: true },
         { id: 'az_3', name: '中枢防壁＆照射', power: 25, recoilPower: 16, shield: 20, unstable: false }
       ]
     },
@@ -1941,7 +1992,7 @@
       skills: [
         { id: 'wm_b1', name: '侵食コード鞭', power: 21, recoilPower: 15, shield: 0, unstable: false },
         { id: 'wm_b2', name: 'プロトコル破砕波', power: 29, recoilPower: 21, shield: 0, unstable: true },
-        { id: 'wm_b3', name: 'データ殻防壁＆放電', power: 18, recoilPower: 12, shield: 16, unstable: false }
+        { id: 'wm_b3', name: 'データ殻再生', power: 10, recoilPower: 12, shield: 14, allyHeal: 26, unstable: false }
       ]
     },
     valkyrie_frame: {
@@ -1955,7 +2006,7 @@
       iconPath: 'visual/enemies/valkyrie_frame.png',
       skills: [
         { id: 'vf_b1', name: 'シアン・ランス突撃', power: 26, recoilPower: 17, shield: 0, unstable: false },
-        { id: 'vf_b2', name: 'オーバードライブ斬閃', power: 35, recoilPower: 24, shield: 0, unstable: true },
+        { id: 'vf_b2', name: 'オーバードライブ斬閃', power: 22, recoilPower: 24, shield: 0, targetType: 'all_allies', unstable: true },
         { id: 'vf_b3', name: '翼ブレード防壁撃', power: 22, recoilPower: 15, shield: 18, unstable: false }
       ]
     },
@@ -1979,11 +2030,11 @@
       hp: 62,
       baseBugRate: 36,
       salvageEgoId: 'ego_leech_net',
-      dropPartId: 'dual_core_cpu',
+      dropPartId: 'noise_converter',
       iconPath: 'visual/enemies/signal_leech.png',
       skills: [
         { id: 'sl_1', name: '寄生ドレイン波', power: 15, recoilPower: 11, shield: 0, unstable: false },
-        { id: 'sl_2', name: 'ノイズ過負荷注入', power: 21, recoilPower: 16, shield: 0, unstable: true },
+        { id: 'sl_2', name: 'ノイズ過負荷注入', power: 16, recoilPower: 16, shield: 0, jamAlly: true, unstable: true },
         { id: 'sl_3', name: '帯域障壁＆吸収', power: 13, recoilPower: 9, shield: 10, unstable: false }
       ]
     },
@@ -1993,10 +2044,10 @@
       hp: 78,
       baseBugRate: 18,
       salvageEgoId: 'ego_firewall',
-      dropPartId: 'auto_barrier_unit',
+      dropPartId: 'shield_surge_coil',
       iconPath: 'visual/enemies/firewall_cube.png',
       skills: [
-        { id: 'fc_1', name: '防壁展開＆遮断砲', power: 14, recoilPower: 10, shield: 16, unstable: false },
+        { id: 'fc_1', name: '隔壁バリア配信', power: 8, recoilPower: 10, shield: 10, allyShield: 16, unstable: false },
         { id: 'fc_2', name: 'ポート閉鎖パルス', power: 18, recoilPower: 12, shield: 0, unstable: false },
         { id: 'fc_3', name: '逆流ファイアウォール', power: 24, recoilPower: 17, shield: 0, unstable: true }
       ]
@@ -2021,7 +2072,7 @@
       hp: 104,
       baseBugRate: 21,
       salvageEgoId: 'ego_cryo',
-      dropPartId: 'titanium_chassis',
+      dropPartId: 'shield_surge_coil',
       iconPath: 'visual/enemies/cryo_sentry.png',
       skills: [
         { id: 'cs_1', name: '液体窒素噴射', power: 20, recoilPower: 13, shield: 0, unstable: false },
@@ -2035,7 +2086,7 @@
       hp: 92,
       baseBugRate: 32,
       salvageEgoId: 'ego_shredder',
-      dropPartId: 'memory_expander',
+      dropPartId: 'noise_converter',
       iconPath: 'visual/enemies/buzzsaw_crawler.png',
       skills: [
         { id: 'bc_1', name: '双鋸連斬', power: 22, recoilPower: 14, shield: 0, unstable: false },
@@ -2054,7 +2105,7 @@
       skills: [
         { id: 'po_1', name: '屈折シアン光線', power: 24, recoilPower: 15, shield: 0, unstable: false },
         { id: 'po_2', name: '臨界プリズム爆裂', power: 33, recoilPower: 22, shield: 0, unstable: true },
-        { id: 'po_3', name: '光学結界＆閃光', power: 21, recoilPower: 13, shield: 16, unstable: false }
+        { id: 'po_3', name: '光学ジャミング結界', power: 16, recoilPower: 13, shield: 12, jamAlly: true, unstable: false }
       ]
     },
     null_reaper: {
@@ -2063,7 +2114,7 @@
       hp: 106,
       baseBugRate: 28,
       salvageEgoId: 'ego_reaper',
-      dropPartId: 'hijack_antenna',
+      dropPartId: 'vuln_amplifier',
       iconPath: 'visual/enemies/null_reaper.png',
       skills: [
         { id: 'nr_1', name: '虚無サイズ閃', power: 26, recoilPower: 16, shield: 0, unstable: false },
@@ -2338,9 +2389,14 @@
             power: Math.round(s.power * atkScale),
             recoilPower: Math.round(s.recoilPower * atkScale),
             shield: Math.round(s.shield * atkScale),
+            targetType: s.targetType || 'single_ally',
+            allyHeal: s.allyHeal ? Math.round(s.allyHeal * hpScale) : 0,
+            allyShield: s.allyShield ? Math.round(s.allyShield * atkScale) : 0,
+            jamAlly: Boolean(s.jamAlly),
             unstable: Boolean(s.unstable)
           };
         }),
+        intent: null,
         defeated: false
       };
     });
@@ -2362,6 +2418,7 @@
     REST_ACTIONS: REST_ACTIONS,
     DRAFT_EXCLUDED_EGO_IDS: DRAFT_EXCLUDED_EGO_IDS,
     EMPTY_SLOT_SKILL: EMPTY_SLOT_SKILL,
+    JAMMED_SLOT_SKILL: JAMMED_SLOT_SKILL,
     ITEMS: ITEMS,
     PARTS: PARTS,
     BOSS_FRAME_TRAITS: BOSS_FRAME_TRAITS,

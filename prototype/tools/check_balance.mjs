@@ -149,6 +149,8 @@ console.log(`  - [通常] フル構築 (BUG 60%, 爆弾+アンカー)   : ${pct(
 console.log(`  - [BOSS] 素状態 (BUG 12%, 爆弾なし)          : ${pct(calcRecruit(12, false, true, false))}`);
 console.log(`  - [BOSS] フル構築 (BUG 60%, 爆弾あり)        : ${pct(calcRecruit(60, true, true, false))}`);
 console.log(`  - [BOSS] フル+同期アンカー (上限 ${pct(cfg.BOSS_RECRUIT_MAX_CHANCE)})  : ${pct(calcRecruit(60, true, true, true))}`);
+const firstGuarantee = cfg.FIRST_RECRUIT_GUARANTEE_UNTIL_ENCOUNTER || 0;
+console.log(`  - 初回同期保証: ${firstGuarantee > 0 ? `S1-1〜S1-${firstGuarantee}` : '無効'}（0=無効）`);
 
 const gens = cfg.RECRUIT_GENERATIONS;
 if (!gens || !Array.isArray(gens.sectors) || gens.sectors.length < 4 || !gens.endless || !gens.bossBonus) {
@@ -170,6 +172,8 @@ if (!gens || !Array.isArray(gens.sectors) || gens.sectors.length < 4 || !gens.en
   console.log(
     `  - 解体ボーナス     : 通常=全機HP+${pct(cfg.DISMANTLE_HEAL_RATIO)}＆再ドロー+1 / Gen-${cfg.DISMANTLE_HIGH_GEN_THRESHOLD}+・BOSS=全機HP+${pct(cfg.DISMANTLE_BOSS_HEAL_RATIO)}＆解除セル+1`
   );
+  const partCount = Object.keys(ArkData.PARTS || {}).length;
+  console.log(`  - 改造パーツプール : 全 ${partCount} 種（敵テンプレート・整備ドック精製から取得可能）`);
 }
 
 if (errors.length > 0) {

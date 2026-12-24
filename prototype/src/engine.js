@@ -255,6 +255,7 @@
         frameTrait: null,
         isBossUnit: false,
         isStarter: true,
+        jammedTurns: 0,
         parts: [],
         egos: (tpl.egoIds || []).map(function (egoId) {
           return ArkData.cloneEgo(egoId);
@@ -357,8 +358,10 @@
     const egoNames = starterAlly.egos.map(function (e) { return e.name; }).join(' / ');
     appendLog(state, 'system', starterAlly.code + ' に初期自我 (' + egoNames + ') をインストール完了！');
     appendLog(state, 'system', '=== ' + state.waveTitle + ' に進入 ===');
+    const drawRng = getRng(rng);
     applyTurnStartPartEffects(state);
-    drawTurnSkills(state, getRng(rng));
+    drawTurnSkills(state, drawRng);
+    rollEnemyIntents(state, drawRng);
 
     return { ok: true, phase: state.phase, egos: starterAlly.egos };
   }
@@ -376,7 +379,12 @@
       emergencyCostDiscount: 0,
       recruitChanceBonus: 0,
       hackBugBonus: 0,
-      turnStartShield: 0
+      turnStartShield: 0,
+      noiseShieldBonus: 0,
+      noisePowerBonus: 0,
+      glitchSquadHeal: 0,
+      vulnerableExtraBonus: 0,
+      shieldedPowerBonus: 0
     };
     if (!ally) {
       return res;
@@ -402,6 +410,11 @@
       res.recruitChanceBonus += ef.recruitChanceBonus || 0;
       res.hackBugBonus += ef.hackBugBonus || 0;
       res.turnStartShield += ef.turnStartShield || 0;
+      res.noiseShieldBonus += ef.noiseShieldBonus || 0;
+      res.noisePowerBonus += ef.noisePowerBonus || 0;
+      res.glitchSquadHeal += ef.glitchSquadHeal || 0;
+      res.vulnerableExtraBonus += ef.vulnerableExtraBonus || 0;
+      res.shieldedPowerBonus += ef.shieldedPowerBonus || 0;
     }
 
     // ボス鹵獲機に備わる固有フレーム特性を合算する
@@ -415,6 +428,15 @@
       });
     }
     return res;
+  }
+
+  /**
+   * 生存味方全体が持つバグ共鳴ハーベスタ等の敵誤作動時全体回復ボーナスを合算する
+   */
+  function getSquadGlitchHealBonus(state) {
+    return getLivingAllies(state).reduce(function (sum, ally) {
+      return sum + getAllyPartBonuses(ally).glitchSquadHeal;
+    }, 0);
   }
 
   /**
@@ -523,6 +545,7 @@
     action.skill = nextSkill;
     action.isUltimate = chosen.isUltimate;
     action.isEmptySlot = chosen.isEmptySlot;
+    action.isJammed = Boolean(chosen.isJammed);
     action.targetId = nextTargetId;
   }
 
@@ -547,9 +570,26 @@
       drawnOptions.push(rollSlotDrawOption(state, ally, usedSlotIndices, randomFn));
     }
 
-    // 複数枚引いた場合は空き枠以外の技があればそちらを初期選択にする
+    // 敵から通信ジャミングを受けた次のターンは先頭ドロー枠1つを汚染技へ差し替える
+    let wasJammedThisTurn = false;
+    if ((ally.jammedTurns || 0) > 0 && drawnOptions.length > 0 && ArkData.JAMMED_SLOT_SKILL) {
+      drawnOptions[0] = {
+        slotIndex: drawnOptions[0].slotIndex,
+        egoIndex: -1,
+        egoId: 'jammed_slot',
+        egoName: '通信妨害',
+        skill: Object.assign({}, ArkData.JAMMED_SLOT_SKILL),
+        isUltimate: false,
+        isEmptySlot: false,
+        isJammed: true
+      };
+      ally.jammedTurns = Math.max(0, ally.jammedTurns - 1);
+      wasJammedThisTurn = true;
+    }
+
+    // 複数枚引いた場合は空き枠やジャミング汚染以外の有効な技があればそちらを初期選択にする
     let defaultOptIdx = drawnOptions.findIndex(function (opt) {
-      return !opt.isEmptySlot;
+      return !opt.isEmptySlot && !opt.isJammed;
     });
     if (defaultOptIdx === -1) {
       defaultOptIdx = 0;
@@ -566,6 +606,7 @@
       skill: skill,
       isUltimate: chosen.isUltimate,
       isEmptySlot: chosen.isEmptySlot,
+      isJammed: Boolean(chosen.isJammed),
       drawnOptions: drawnOptions,
       selectedOptionIndex: defaultOptIdx,
       overclocked: false,
@@ -585,7 +626,14 @@
       appendLog(
         state,
         'draw',
-        ally.code + ' ' + ally.name + ' が ' + drawnOptions.length + '回ドロー [' + optSummary + '] → 「' + skill.name + '」待機'
+        ally.code + ' ' + ally.name + ' が ' + drawnOptions.length + '回ドロー [' + optSummary + '] → 「' + skill.name + '」待機' +
+        (wasJammedThisTurn ? '（枠1がジャミング汚染）' : '')
+      );
+    } else if (chosen.isJammed) {
+      appendLog(
+        state,
+        'draw',
+        ally.code + ' ' + ally.name + ' のスロットが【ジャミング汚染】→ 「' + skill.name + '」を強制ドロー'
       );
     } else if (chosen.isEmptySlot) {
       appendLog(
@@ -814,6 +862,7 @@
       ally.turnAction.skill = ultSkill;
       ally.turnAction.isUltimate = true;
       ally.turnAction.isEmptySlot = false;
+      ally.turnAction.isJammed = false;
       ally.turnAction.overclocked = true;
       ally.turnAction.emergencyOverclocked = false;
       ally.turnAction.powerMultiplier = Number(
@@ -877,7 +926,8 @@
           egoName: nextEgo.name,
           skill: Object.assign({}, nextSkill),
           isUltimate: isUltimate,
-          isEmptySlot: false
+          isEmptySlot: false,
+          isJammed: false
         };
       }
 
@@ -887,6 +937,7 @@
       ally.turnAction.skill = nextSkill;
       ally.turnAction.isUltimate = isUltimate;
       ally.turnAction.isEmptySlot = false;
+      ally.turnAction.isJammed = false;
       ally.turnAction.overclocked = false;
       ally.turnAction.emergencyOverclocked = false;
       ally.turnAction.targetId = nextTargetId;
@@ -1003,6 +1054,7 @@
     ally.turnAction.skill = ultSkill;
     ally.turnAction.isUltimate = true;
     ally.turnAction.isEmptySlot = false;
+    ally.turnAction.isJammed = false;
     ally.turnAction.overclocked = true;
     ally.turnAction.emergencyOverclocked = true;
     ally.turnAction.powerMultiplier = Number(
@@ -1036,15 +1088,16 @@
   }
 
   /**
-   * 敵へダメージを適用する（シールド吸収と脆弱1.35倍を共通処理）
+   * 敵へダメージを適用する（シールド吸収と脆弱倍率・弱点解析パーツ補正を共通処理）
    */
-  function applyDamageToEnemy(enemy, rawDamage, ignoreShield) {
+  function applyDamageToEnemy(enemy, rawDamage, ignoreShield, extraVulnBonus) {
     if (enemy.defeated || enemy.hp <= 0 || rawDamage <= 0) {
       return { hpDamage: 0, shieldDamage: 0, totalDamage: 0, defeatedNow: false };
     }
 
+    const vulnMult = CONFIG.VULNERABLE_MULTIPLIER + (extraVulnBonus || 0);
     const scaled = enemy.vulnerableTurns > 0
-      ? Math.round(rawDamage * CONFIG.VULNERABLE_MULTIPLIER)
+      ? Math.round(rawDamage * vulnMult)
       : Math.round(rawDamage);
 
     let remaining = Math.max(1, scaled);
@@ -1156,6 +1209,21 @@
   }
 
   /**
+   * ラン開始直後の初回同期保証が有効な戦闘かどうかを判定する
+   */
+  function isFirstRecruitGuaranteeActive(state) {
+    if (!state) {
+      return false;
+    }
+    const limit = CONFIG.FIRST_RECRUIT_GUARANTEE_UNTIL_ENCOUNTER || 0;
+    return limit > 0 &&
+      state.wave === 1 &&
+      (state.encounter || 1) <= limit &&
+      !state.endlessMode &&
+      (state.offerSeq || 0) === 0;
+  }
+
+  /**
    * ハッキング連動・乗っ取り同期（Sync Hijack）：
    * 敵のバグ度上昇・論理爆弾・アンテナパーツ・ボス倍率・同期アンカーから加入率を算出する
    */
@@ -1174,6 +1242,15 @@
       (hasLogicBomb ? CONFIG.ENEMY_RECRUIT_LOGIC_BOMB_BONUS : 0) +
       partBonus;
     const anchorBonus = enemy.syncAnchored ? (CONFIG.SYNC_ANCHOR_RECRUIT_BONUS || 0.15) : 0;
+
+    if (
+      opts.state &&
+      !enemy.isBoss &&
+      isFirstRecruitGuaranteeActive(opts.state) &&
+      getLivingEnemies(opts.state).every(function (e) { return e.id === enemy.id; })
+    ) {
+      return 1;
+    }
 
     if (enemy.isBoss) {
       const bossMult = typeof CONFIG.BOSS_RECRUIT_RATE_MULTIPLIER === 'number'
@@ -1349,6 +1426,7 @@
       }) : null,
       isBossUnit: Boolean(offer.isBoss),
       isStarter: false,
+      jammedTurns: 0,
       parts: [],
       egos: [ArkData.cloneEgo(offer.salvageEgoId)],
       turnAction: null
@@ -1610,14 +1688,60 @@
   }
 
   /**
+   * コマンド選択中の生存味方の行動順を上下に入れ替える（残骸の位置は動かさない）
+   */
+  function moveAllyActionOrder(state, allyId, delta) {
+    if (!state || state.phase !== 'PLAYER') {
+      return { ok: false, error: '行動順の変更はコマンド選択中のみ行えます。' };
+    }
+    const step = delta < 0 ? -1 : (delta > 0 ? 1 : 0);
+    if (step === 0) {
+      return { ok: false, error: '移動方向が無効です。' };
+    }
+
+    const livingAllies = getLivingAllies(state);
+    const pos = livingAllies.findIndex(function (a) {
+      return a.id === allyId;
+    });
+    if (pos === -1) {
+      return { ok: false, error: '対象機体が見つからないか、永久ロスト済みです。' };
+    }
+
+    const targetPos = pos + step;
+    if (targetPos < 0 || targetPos >= livingAllies.length) {
+      return { ok: false, error: 'これ以上移動できません。' };
+    }
+
+    const allyA = livingAllies[pos];
+    const allyB = livingAllies[targetPos];
+    const idxA = state.allies.indexOf(allyA);
+    const idxB = state.allies.indexOf(allyB);
+    state.allies[idxA] = allyB;
+    state.allies[idxB] = allyA;
+
+    const order = getLivingAllies(state).map(function (a) {
+      return a.code;
+    });
+    const orderLabel = order
+      .map(function (code, i) {
+        return '#' + (i + 1) + ' ' + code;
+      })
+      .join(' → ');
+    appendLog(state, 'system', '【行動順変更】' + orderLabel);
+
+    return { ok: true, order: order };
+  }
+
+  /**
    * プレイヤー・フェーズの全生存味方の行動を順に実行する
    * 途中で敵が全滅した場合は敵フェーズをスキップしてSALVAGEへ遷移する
    */
-  function executePlayerPhase(state, rng) {
+  function executePlayerPhase(state, rng, internalOpts) {
     if (state.phase !== 'PLAYER') {
       return { ok: false, error: '現在はプレイヤー・フェーズではありません。', events: [] };
     }
 
+    const isPreview = Boolean(internalOpts && internalOpts.preview);
     const randomFn = getRng(rng);
     const events = [];
     const livingAllies = getLivingAllies(state);
@@ -1631,7 +1755,15 @@
 
       const skill = action.skill;
       const bonuses = getAllyPartBonuses(ally);
-      const mult = (action.powerMultiplier || 1) * (1 + bonuses.powerBonus);
+      const shieldSurge = (ally.shield || 0) >= 10 ? bonuses.shieldedPowerBonus : 0;
+      const mult = (action.powerMultiplier || 1) * (1 + bonuses.powerBonus + shieldSurge);
+      const isNoiseAction = Boolean(skill.isNoise || action.isEmptySlot || action.isJammed);
+      let noiseShieldGained = 0;
+      if (isNoiseAction && bonuses.noiseShieldBonus > 0) {
+        const beforeNoiseShd = ally.shield || 0;
+        ally.shield = Math.min(CONFIG.MAX_SHIELD, beforeNoiseShd + bonuses.noiseShieldBonus);
+        noiseShieldGained = ally.shield - beforeNoiseShd;
+      }
       const isEnemySkill = skill.targetType === 'single_enemy' || skill.targetType === 'all_enemies';
 
       if (isEnemySkill) {
@@ -1666,7 +1798,8 @@
           let hitLogicBomb = false;
 
           if (skill.power > 0) {
-            const dmgResult = applyDamageToEnemy(enemy, skill.power * mult, skill.ignoreShield);
+            const rawBasePower = skill.power + (isNoiseAction ? bonuses.noisePowerBonus : 0);
+            const dmgResult = applyDamageToEnemy(enemy, rawBasePower * mult, skill.ignoreShield, bonuses.vulnerableExtraBonus);
             hitDamage = dmgResult.totalDamage;
             notes.push(dmgResult.totalDamage + 'ダメ');
             if (dmgResult.defeatedNow) {
@@ -1705,13 +1838,28 @@
           });
         });
 
+        // 高リスク自我の反動自傷はHP1で踏みとどまる非致死コストとして処理する
+        let actualRecoil = 0;
+        if (skill.selfRecoil > 0 && !ally.lost && ally.hp > 1) {
+          actualRecoil = Math.min(Math.max(0, ally.hp - 1), Math.round(skill.selfRecoil));
+          ally.hp -= actualRecoil;
+        }
+
         const summary = hitDetails
           .map(function (d) {
             return '[' + d.slot + ']' + d.name + ' (' + d.notes.join(', ') + ')';
           })
           .join(' / ');
         const prefix = retargeted ? '[自動再照準] ' : '';
-        const text = ally.code + ' の「' + skill.name + '」→ ' + prefix + summary;
+        const extraTags = [];
+        if (noiseShieldGained > 0) {
+          extraTags.push('変換盾+' + noiseShieldGained);
+        }
+        if (actualRecoil > 0) {
+          extraTags.push('反動自傷-' + actualRecoil);
+        }
+        const suffix = extraTags.length > 0 ? ' [' + extraTags.join(' / ') + ']' : '';
+        const text = ally.code + ' の「' + skill.name + '」→ ' + prefix + summary + suffix;
 
         appendLog(state, skill.type === 'hack' ? 'hack' : 'player', text);
         events.push({
@@ -1720,6 +1868,9 @@
           skillName: skill.name,
           skillType: skill.type,
           isUltimate: Boolean(action.isUltimate),
+          retargeted: retargeted,
+          selfRecoil: actualRecoil,
+          noiseShieldGained: noiseShieldGained,
           targetIds: targets.map(function (t) { return t.id; }),
           defeatedEnemyIds: hitDetails.filter(function (d) { return d.defeated; }).map(function (d) { return d.enemyId; }),
           hits: hitDetails.map(function (d) {
@@ -1735,33 +1886,35 @@
           text: text
         });
 
-        // 撃破した敵ごとに乗っ取り同期確保抽選と改造パーツ拾得抽選を行う
-        newlyDefeated.forEach(function (defeatedEnemy) {
-          const offerRes = tryRecruitDefeatedEnemy(state, defeatedEnemy, randomFn, { state: state });
-          if (offerRes) {
-            events.push({
-              type: 'enemy_recruit_offer',
-              offerId: offerRes.offerId,
-              enemyId: offerRes.enemyId,
-              name: offerRes.name,
-              isBoss: offerRes.isBoss,
-              genLabel: offerRes.genLabel,
-              chance: offerRes.chance,
-              text: offerRes.text
-            });
-          }
-          const dropped = tryDropEnemyPart(state, defeatedEnemy, randomFn);
-          if (dropped) {
-            events.push({
-              type: 'part_dropped',
-              enemyId: defeatedEnemy.id,
-              instanceId: dropped.instanceId,
-              partName: dropped.partName,
-              shortName: dropped.shortName,
-              text: dropped.text
-            });
-          }
-        });
+        // 撃破した敵ごとに乗っ取り同期確保抽選と改造パーツ拾得抽選を行う（予測時は副作用を起こさない）
+        if (!isPreview) {
+          newlyDefeated.forEach(function (defeatedEnemy) {
+            const offerRes = tryRecruitDefeatedEnemy(state, defeatedEnemy, randomFn, { state: state });
+            if (offerRes) {
+              events.push({
+                type: 'enemy_recruit_offer',
+                offerId: offerRes.offerId,
+                enemyId: offerRes.enemyId,
+                name: offerRes.name,
+                isBoss: offerRes.isBoss,
+                genLabel: offerRes.genLabel,
+                chance: offerRes.chance,
+                text: offerRes.text
+              });
+            }
+            const dropped = tryDropEnemyPart(state, defeatedEnemy, randomFn);
+            if (dropped) {
+              events.push({
+                type: 'part_dropped',
+                enemyId: defeatedEnemy.id,
+                instanceId: dropped.instanceId,
+                partName: dropped.partName,
+                shortName: dropped.shortName,
+                text: dropped.text
+              });
+            }
+          });
+        }
       } else {
         // 支援・防御系スキルの共通処理
         let alliesToBuff = [];
@@ -1817,6 +1970,7 @@
           allyId: ally.id,
           skillName: skill.name,
           isUltimate: Boolean(action.isUltimate),
+          noiseShieldGained: noiseShieldGained,
           targetIds: alliesToBuff.map(function (a) { return a.id; }),
           buffs: buffItems,
           text: text
@@ -1825,6 +1979,9 @@
 
       // 敵が全滅した時点で敵フェーズをスキップし、即時リザルト（自我回収）へ進む
       if (getLivingEnemies(state).length === 0) {
+        if (isPreview) {
+          return { ok: true, nextPhase: 'SALVAGE', events: events };
+        }
         enterSalvagePhase(state);
         events.push({
           type: 'phase_change',
@@ -1842,6 +1999,97 @@
       text: 'プレイヤー行動完了。エネミー・フェーズへ移行します。'
     });
     return { ok: true, nextPhase: state.phase, events: events };
+  }
+
+  /**
+   * 現在のコマンド選択内容を実行した場合の予測結果（ダメージ・バグ度・撃破・再照準）を非破壊で算出する
+   */
+  function previewPlayerPhase(state) {
+    if (!state || state.phase !== 'PLAYER') {
+      return null;
+    }
+    try {
+      const snap = JSON.parse(JSON.stringify(Object.assign({}, state, { logs: [] })));
+      const res = executePlayerPhase(snap, function () { return 0.99; }, { preview: true });
+      if (!res || !res.ok) {
+        return null;
+      }
+
+      const enemies = {};
+      let kills = 0;
+      state.enemies.forEach(function (enemy) {
+        const after = snap.enemies.find(function (e) {
+          return e.id === enemy.id;
+        }) || enemy;
+        const hpBefore = enemy.hp;
+        const hpAfter = after.hp;
+        const shieldBefore = enemy.shield || 0;
+        const shieldAfter = after.shield || 0;
+        const bugBefore = enemy.bugRate || 0;
+        const bugAfter = after.bugRate || 0;
+        const defeated = Boolean(after.defeated);
+        const damageTaken = Math.max(0, (hpBefore - hpAfter) + (shieldBefore - shieldAfter));
+        const recruitNow = enemy.defeated ? 0 : getEnemyRecruitChance(enemy, { state: state });
+        const recruitAfter = enemy.defeated ? 0 : getEnemyRecruitChance(after, { state: snap });
+        if (!enemy.defeated && defeated) {
+          kills += 1;
+        }
+        enemies[enemy.id] = {
+          hpBefore: hpBefore,
+          hpAfter: hpAfter,
+          shieldBefore: shieldBefore,
+          shieldAfter: shieldAfter,
+          bugBefore: bugBefore,
+          bugAfter: bugAfter,
+          defeated: defeated,
+          damageTaken: damageTaken,
+          recruitNow: recruitNow,
+          recruitAfter: recruitAfter
+        };
+      });
+
+      const allies = {};
+      (res.events || []).forEach(function (ev) {
+        if (ev.type === 'ally_action') {
+          allies[ev.allyId] = {
+            hits: (ev.hits || []).map(function (h) {
+              return {
+                enemyId: h.enemyId,
+                slot: h.slot,
+                damage: h.damage,
+                defeated: Boolean(h.defeated)
+              };
+            }),
+            buffs: [],
+            retargeted: Boolean(ev.retargeted),
+            selfRecoil: ev.selfRecoil || 0,
+            noiseShieldGained: ev.noiseShieldGained || 0
+          };
+        } else if (ev.type === 'ally_support') {
+          allies[ev.allyId] = {
+            hits: [],
+            buffs: (ev.buffs || []).map(function (b) {
+              return {
+                allyId: b.allyId,
+                heal: b.heal,
+                shield: b.shield
+              };
+            }),
+            retargeted: false,
+            selfRecoil: 0,
+            noiseShieldGained: ev.noiseShieldGained || 0
+          };
+        }
+      });
+
+      return {
+        enemies: enemies,
+        allies: allies,
+        kills: kills
+      };
+    } catch (_) {
+      return null;
+    }
   }
 
   // バグ誤作動6種の表示順と名称定義（重み設定は prototype/balance.js から読み込む）
@@ -2019,7 +2267,30 @@
   }
 
   /**
-   * エネミー・フェーズの実行（完全ランダム標的＆多系統バグ誤作動）
+   * 生存中の敵ごとにこのターン予定している行動（インテント）を決定して予告表示用に保持する
+   */
+  function rollEnemyIntents(state, rng) {
+    if (!state || !Array.isArray(state.enemies)) {
+      return;
+    }
+    const randomFn = getRng(rng);
+    state.enemies.forEach(function (enemy) {
+      if (!enemy || enemy.defeated || enemy.hp <= 0 || !Array.isArray(enemy.skills) || enemy.skills.length === 0) {
+        if (enemy) {
+          enemy.intent = null;
+        }
+        return;
+      }
+      const skillIndex = Math.floor(randomFn() * enemy.skills.length);
+      enemy.intent = {
+        skillIndex: skillIndex,
+        skill: Object.assign({}, enemy.skills[skillIndex])
+      };
+    });
+  }
+
+  /**
+   * エネミー・フェーズの実行（予告インテント＋バグ誤作動＋支援/全体/ジャミング）
    */
   function executeEnemyPhase(state, rng) {
     if (state.phase !== 'ENEMY') {
@@ -2039,8 +2310,11 @@
         break;
       }
 
-      // 1. 使用する技を完全ランダムで選出
-      const skill = enemy.skills[Math.floor(randomFn() * enemy.skills.length)];
+      // 1. 事前予告（intent）があればその技を実行し、未設定時のみランダムで選出する
+      const skill = (enemy.intent && enemy.intent.skill)
+        ? enemy.intent.skill
+        : enemy.skills[Math.floor(randomFn() * enemy.skills.length)];
+      enemy.intent = null;
       // 2. バグ誤作動判定
       const isBugged = randomFn() * 100 < enemy.bugRate;
 
@@ -2420,48 +2694,190 @@
             handleEnemyDefeatRewards(state, enemy, randomFn, bomb.hadLogicBomb, events);
           }
         }
+
+        // バグ共鳴ハーベスタ：味方が全滅していなければバグ暴走のたびに生存全味方のHPを修復する
+        const livingAfterGlitch = getLivingAllies(state);
+        const glitchHeal = livingAfterGlitch.length > 0 ? getSquadGlitchHealBonus(state) : 0;
+        if (glitchHeal > 0) {
+          const healedTargets = [];
+          livingAfterGlitch.forEach(function (ally) {
+            const beforeHp = ally.hp;
+            ally.hp = Math.min(ally.maxHp, ally.hp + glitchHeal);
+            healedTargets.push({ allyId: ally.id, code: ally.code, healed: ally.hp - beforeHp });
+          });
+          const healText = '[バグ共鳴] 敵バグ暴走エネルギーを吸収 → 生存全機HP+' + glitchHeal;
+          appendLog(state, 'part', healText);
+          events.push({
+            type: 'part_glitch_heal',
+            enemyId: enemy.id,
+            amount: glitchHeal,
+            targetIds: livingAfterGlitch.map(function (a) { return a.id; }),
+            heals: healedTargets,
+            text: healText
+          });
+        }
       } else {
-        // 正常行動：生存味方から完全にランダムで1機を狙う（1点集中が起きうる）
-        const livingAllies = getLivingAllies(state);
-        if (livingAllies.length === 0) {
-          break;
+        // 正常行動：味方支援（敵修復/防壁）、全体攻撃、または単体攻撃（＋ジャミング）を実行する
+        let enemySupportNote = '';
+        let pureSupportHandled = false;
+
+        if (skill.allyHeal > 0 || skill.allyShield > 0) {
+          const livingEnemies = getLivingEnemies(state);
+          if (livingEnemies.length > 0) {
+            let supportTarget = livingEnemies[0];
+            if (skill.allyHeal > 0) {
+              livingEnemies.forEach(function (cand) {
+                const candRatio = cand.maxHp > 0 ? cand.hp / cand.maxHp : 1;
+                const bestRatio = supportTarget.maxHp > 0 ? supportTarget.hp / supportTarget.maxHp : 1;
+                if (candRatio < bestRatio) {
+                  supportTarget = cand;
+                }
+              });
+            } else {
+              livingEnemies.forEach(function (cand) {
+                if ((cand.shield || 0) < (supportTarget.shield || 0)) {
+                  supportTarget = cand;
+                }
+              });
+            }
+
+            let healAdded = 0;
+            let shieldAdded = 0;
+            if (skill.allyHeal > 0) {
+              const beforeHp = supportTarget.hp;
+              supportTarget.hp = Math.min(supportTarget.maxHp, supportTarget.hp + skill.allyHeal);
+              healAdded = supportTarget.hp - beforeHp;
+            }
+            if (skill.allyShield > 0) {
+              const beforeShd = supportTarget.shield || 0;
+              supportTarget.shield = Math.min(CONFIG.MAX_SHIELD, beforeShd + skill.allyShield);
+              shieldAdded = supportTarget.shield - beforeShd;
+            }
+
+            let selfShieldAdded = 0;
+            if (skill.shield > 0) {
+              const beforeSelfShd = enemy.shield || 0;
+              enemy.shield = Math.min(CONFIG.MAX_SHIELD, beforeSelfShd + skill.shield);
+              selfShieldAdded = enemy.shield - beforeSelfShd;
+            }
+
+            const supNotes = [];
+            if (healAdded > 0) supNotes.push('HP+' + healAdded);
+            if (shieldAdded > 0) supNotes.push('シールド+' + shieldAdded);
+            if (supNotes.length === 0) supNotes.push('上限(+0)');
+            enemySupportNote = '[' + supportTarget.slot + ']に' + supNotes.join('・');
+
+            if (skill.power <= 0) {
+              const supText =
+                '[' + enemy.slot + ']' + enemy.name + ' の「' + skill.name + '」→ ' +
+                '[' + supportTarget.slot + ']' + supportTarget.name + ' (' + supNotes.join(', ') + ')' +
+                (selfShieldAdded > 0 ? ' / 自身シールド+' + selfShieldAdded : '');
+              appendLog(state, 'enemy', supText);
+              events.push({
+                type: 'enemy_support',
+                enemyId: enemy.id,
+                targetEnemyId: supportTarget.id,
+                skillName: skill.name,
+                healAdded: healAdded,
+                shieldAdded: shieldAdded,
+                selfShield: selfShieldAdded,
+                text: supText
+              });
+              pureSupportHandled = true;
+            }
+          }
         }
-        const targetAlly = livingAllies[Math.floor(randomFn() * livingAllies.length)];
 
-        if (skill.shield > 0) {
-          enemy.shield = Math.min(CONFIG.MAX_SHIELD, enemy.shield + skill.shield);
+        if (!pureSupportHandled) {
+          const livingAllies = getLivingAllies(state);
+          if (livingAllies.length === 0) {
+            break;
+          }
+
+          if (skill.targetType === 'all_allies') {
+            if (skill.shield > 0 && !(skill.allyHeal > 0 || skill.allyShield > 0)) {
+              enemy.shield = Math.min(CONFIG.MAX_SHIELD, enemy.shield + skill.shield);
+            }
+            const allyHits = [];
+            let anyAllyLost = false;
+            livingAllies.forEach(function (targetAlly) {
+              const dmgRes = applyDamageToAlly(targetAlly, skill.power, false);
+              let lostRecord = null;
+              if (dmgRes.lostNow) {
+                anyAllyLost = true;
+                lostRecord = permanentlyLoseAlly(state, targetAlly, enemy.name);
+              }
+              allyHits.push({
+                allyId: targetAlly.id,
+                code: targetAlly.code,
+                damage: dmgRes.totalDamage,
+                lostNow: Boolean(lostRecord)
+              });
+            });
+            const hitSummary = allyHits.map(function (h) {
+              return h.code + ':' + h.damage + (h.lostNow ? '(ロスト!)' : '');
+            }).join(', ');
+            const aoeText =
+              '[' + enemy.slot + ']' + enemy.name + ' の全体攻撃「' + skill.name + '」→ [' + hitSummary + ']' +
+              (enemySupportNote ? ' / 敵支援:' + enemySupportNote : '') +
+              (skill.shield > 0 ? ' (敵シールド+' + skill.shield + ')' : '');
+            appendLog(state, 'enemy', aoeText);
+            events.push({
+              type: 'enemy_aoe_attack',
+              enemyId: enemy.id,
+              skillName: skill.name,
+              allyHits: allyHits,
+              anyAllyLost: anyAllyLost,
+              text: aoeText
+            });
+          } else {
+            const targetAlly = livingAllies[Math.floor(randomFn() * livingAllies.length)];
+
+            if (skill.shield > 0 && !(skill.allyHeal > 0 || skill.allyShield > 0)) {
+              enemy.shield = Math.min(CONFIG.MAX_SHIELD, enemy.shield + skill.shield);
+            }
+
+            const dmgRes = applyDamageToAlly(targetAlly, skill.power, false);
+            let appliedJam = false;
+            if (skill.jamAlly && !dmgRes.lostNow) {
+              targetAlly.jammedTurns = Math.max(targetAlly.jammedTurns || 0, 1);
+              appliedJam = true;
+            }
+
+            const text =
+              '[' +
+              enemy.slot +
+              ']' +
+              enemy.name +
+              ' の攻撃「' +
+              skill.name +
+              '」→ ' +
+              targetAlly.code +
+              ' に ' +
+              dmgRes.totalDamage +
+              'ダメージ' +
+              (appliedJam ? ' (次Tスロット汚染!)' : '') +
+              (enemySupportNote ? ' / 敵支援:' + enemySupportNote : '') +
+              (skill.shield > 0 ? ' (敵シールド+' + skill.shield + ')' : '');
+            appendLog(state, 'enemy', text);
+
+            let lostRecord = null;
+            if (dmgRes.lostNow) {
+              lostRecord = permanentlyLoseAlly(state, targetAlly, enemy.name);
+            }
+
+            events.push({
+              type: 'enemy_attack',
+              enemyId: enemy.id,
+              targetAllyId: targetAlly.id,
+              skillName: skill.name,
+              damage: dmgRes.totalDamage,
+              jammed: appliedJam,
+              allyLost: Boolean(lostRecord),
+              text: text
+            });
+          }
         }
-
-        const dmgRes = applyDamageToAlly(targetAlly, skill.power, false);
-        const text =
-          '[' +
-          enemy.slot +
-          ']' +
-          enemy.name +
-          ' のランダム攻撃「' +
-          skill.name +
-          '」→ ' +
-          targetAlly.code +
-          ' に ' +
-          dmgRes.totalDamage +
-          'ダメージ' +
-          (skill.shield > 0 ? ' (敵シールド+' + skill.shield + ')' : '');
-        appendLog(state, 'enemy', text);
-
-        let lostRecord = null;
-        if (dmgRes.lostNow) {
-          lostRecord = permanentlyLoseAlly(state, targetAlly, enemy.name);
-        }
-
-        events.push({
-          type: 'enemy_attack',
-          enemyId: enemy.id,
-          targetAllyId: targetAlly.id,
-          skillName: skill.name,
-          damage: dmgRes.totalDamage,
-          allyLost: Boolean(lostRecord),
-          text: text
-        });
       }
 
       // 味方が全滅したら即座に敗北
@@ -2485,13 +2901,14 @@
       }
     }
 
-    // 両軍生存時はターン終了処理を行い次ターンのパーツ効果とスキルドローを実行する
+    // 両軍生存時はターン終了処理を行い次ターンのパーツ効果とスキルドロー・敵インテント抽選を実行する
     applyEndOfTurnDecay(state);
     state.turn += 1;
     state.phase = 'PLAYER';
     appendLog(state, 'system', '--- ターン ' + state.turn + ' 開始 ---');
     applyTurnStartPartEffects(state);
     drawTurnSkills(state, randomFn);
+    rollEnemyIntents(state, randomFn);
 
     events.push({
       type: 'phase_change',
@@ -2670,7 +3087,7 @@
         const extraOpt = rollSlotDrawOption(state, ally, usedSlots, getRng(rng));
         existingOpts.push(extraOpt);
         ally.turnAction.drawnOptions = existingOpts;
-        if (ally.turnAction.isEmptySlot && !extraOpt.isEmptySlot) {
+        if ((ally.turnAction.isEmptySlot || ally.turnAction.isJammed) && !extraOpt.isEmptySlot && !extraOpt.isJammed) {
           applyDrawnOptionToAction(state, ally, existingOpts.length - 1);
         }
         effectNotes.push('追加ドロー「' + extraOpt.skill.name + '」');
@@ -2889,6 +3306,7 @@
       );
       applyTurnStartPartEffects(state);
       drawTurnSkills(state, randomFn);
+      rollEnemyIntents(state, randomFn);
       return {
         ok: true,
         wave: state.wave,
@@ -2921,6 +3339,7 @@
     appendLog(state, 'system', '=== ' + state.waveTitle + ' [1戦目] に進入 ===');
     applyTurnStartPartEffects(state);
     drawTurnSkills(state, randomFn);
+    rollEnemyIntents(state, randomFn);
     return {
       ok: true,
       wave: state.wave,
@@ -2951,7 +3370,10 @@
     getEmergencyOverclockCost: getEmergencyOverclockCost,
     useEmergencyOverclock: useEmergencyOverclock,
     executePlayerPhase: executePlayerPhase,
+    previewPlayerPhase: previewPlayerPhase,
+    moveAllyActionOrder: moveAllyActionOrder,
     executeEnemyPhase: executeEnemyPhase,
+    rollEnemyIntents: rollEnemyIntents,
     installSalvagedEgo: installSalvagedEgo,
     discardSalvagedEgo: discardSalvagedEgo,
     uninstallEgo: uninstallEgo,
@@ -2961,6 +3383,7 @@
     performRestAction: performRestAction,
     leaveRestPhase: leaveRestPhase,
     getAllyPartBonuses: getAllyPartBonuses,
+    getSquadGlitchHealBonus: getSquadGlitchHealBonus,
     pickLowestEffectiveHpAlly: pickLowestEffectiveHpAlly,
     refreshAutoAllyTargets: refreshAutoAllyTargets,
     getNextBossEncounterChance: getNextBossEncounterChance,
@@ -2970,6 +3393,7 @@
     dismantleRecruitOffer: dismantleRecruitOffer,
     completeVictory: completeVictory,
     proceedToNextWave: proceedToNextWave,
+    isFirstRecruitGuaranteeActive: isFirstRecruitGuaranteeActive,
     getEnemyRecruitChance: getEnemyRecruitChance,
     getDisplayOrderedAllies: getDisplayOrderedAllies,
     getLivingAllies: getLivingAllies,

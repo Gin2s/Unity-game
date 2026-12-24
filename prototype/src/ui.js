@@ -35,6 +35,7 @@
   function createUIController(deps) {
     const data = deps.data;
     const engine = deps.engine;
+    const audio = deps.audio || null;
     const doc = deps.documentObj;
 
     const els = {
@@ -43,6 +44,8 @@
       turnLabel: doc.getElementById('turn-label'),
       bossSignalPill: doc.getElementById('boss-signal-pill'),
       phaseFlow: doc.getElementById('phase-flow'),
+      audioMuteBtn: doc.getElementById('audio-mute-btn'),
+      audioVolumeSlider: doc.getElementById('audio-volume-slider'),
       fullscreenBtn: doc.getElementById('fullscreen-btn'),
       keyGuideBar: doc.getElementById('key-guide-bar'),
       recruitOfferTray: doc.getElementById('recruit-offer-tray'),
@@ -115,18 +118,28 @@
       rulesCloseBtn: doc.getElementById('rules-close-btn')
     };
 
-    function loadInstantMode() {
+    function loadSpeedMode() {
       try {
-        return typeof localStorage !== 'undefined' && localStorage.getItem('ark_instant_mode') === '1';
+        if (typeof localStorage === 'undefined') {
+          return 'normal';
+        }
+        const saved = localStorage.getItem('ark_speed_mode');
+        if (saved === 'normal' || saved === 'fast' || saved === 'instant') {
+          return saved;
+        }
+        if (localStorage.getItem('ark_instant_mode') === '1') {
+          return 'instant';
+        }
+        return 'normal';
       } catch (_) {
-        return false;
+        return 'normal';
       }
     }
 
-    function saveInstantMode(val) {
+    function saveSpeedMode(val) {
       try {
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem('ark_instant_mode', val ? '1' : '0');
+          localStorage.setItem('ark_speed_mode', val);
         }
       } catch (_) {
         // localStorage が利用できない環境では無視する
@@ -135,7 +148,7 @@
 
     let state = engine.createGameState();
     let selectedAllyId = null;
-    let instantMode = loadInstantMode();
+    let speedMode = loadSpeedMode();
     let isBusy = false;
     let lastExecuteFinishedAt = 0;
     let lastShortcutAt = 0;
@@ -151,6 +164,97 @@
     let pendingReplace = null;
     const expandedEgoAllies = new Set();
     const draftSelection = new Set();
+
+    function playSfx(key) {
+      if (audio && typeof audio.playSfx === 'function') {
+        audio.playSfx(key);
+      }
+    }
+
+    function resolveBgmKey() {
+      if (state.phase === 'DEFEAT' || state.phase === 'VICTORY') {
+        return null;
+      }
+      if (state.phase === 'REST') {
+        return 'rest';
+      }
+      if (state.isBossEncounter && state.phase !== 'DRAFT') {
+        return 'boss';
+      }
+      return 'battle';
+    }
+
+    function syncBgm() {
+      if (!audio || typeof audio.playBgm !== 'function') {
+        return;
+      }
+      const key = resolveBgmKey();
+      if (key) {
+        audio.playBgm(key);
+      } else if (typeof audio.stopBgm === 'function') {
+        audio.stopBgm();
+      }
+    }
+
+    function syncAudioControls() {
+      if (!audio) {
+        return;
+      }
+      if (els.audioMuteBtn && typeof audio.isMuted === 'function') {
+        const muted = audio.isMuted();
+        els.audioMuteBtn.innerHTML = (muted ? '🔇 音: OFF' : '🔊 音: ON') + ' <kbd class="key-hint">M</kbd>';
+      }
+      if (els.audioVolumeSlider && typeof audio.getVolume === 'function') {
+        els.audioVolumeSlider.value = String(Math.round(audio.getVolume() * 100));
+      }
+    }
+
+    function formatEnemyIntentUi(enemy) {
+      if (!enemy || enemy.defeated || !enemy.intent || !enemy.intent.skill) {
+        return null;
+      }
+      const s = enemy.intent.skill;
+      if (s.allyHeal > 0 && s.power <= 0) {
+        return {
+          cls: 'is-support',
+          rowText: '次行動: ✚ 敵修復「' + s.name + '」(+HP' + s.allyHeal + (s.shield > 0 ? '/自盾+' + s.shield : '') + ')',
+          pillText: '✚修復'
+        };
+      }
+      if (s.allyShield > 0) {
+        return {
+          cls: 'is-support',
+          rowText: '次行動: 🛡 敵防壁「' + s.name + '」(' + (s.power > 0 ? s.power + '+' : '') + '敵盾+' + s.allyShield + ')',
+          pillText: '🛡盾' + (s.power > 0 ? s.power : '')
+        };
+      }
+      if (s.targetType === 'all_allies') {
+        return {
+          cls: 'is-aoe',
+          rowText: '次行動: 💥 全体攻撃「' + s.name + '」(全味方 ' + s.power + (s.unstable ? '!' : '') + ')',
+          pillText: '💥全' + s.power + (s.unstable ? '!' : '')
+        };
+      }
+      if (s.jamAlly) {
+        return {
+          cls: 'is-jam',
+          rowText: '次行動: ⚡ 汚染攻撃「' + s.name + '」(' + s.power + '＋次T汚染' + (s.unstable ? '!' : '') + ')',
+          pillText: '⚡' + s.power + '汚'
+        };
+      }
+      if (s.unstable) {
+        return {
+          cls: 'is-unstable',
+          rowText: '次行動: ⚠ 不安定大技「' + s.name + '」(' + s.power + '!)',
+          pillText: '⚠' + s.power + '!'
+        };
+      }
+      return {
+        cls: '',
+        rowText: '次行動: ⚔「' + s.name + '」(' + s.power + (s.shield > 0 ? '/盾+' + s.shield : '') + ')',
+        pillText: '⚔' + s.power
+      };
+    }
 
     function renderSpriteFrame(iconPath, altText, flipped) {
       if (!iconPath) {
@@ -358,7 +462,7 @@
         '</div>';
     }
 
-    function renderAllies() {
+    function renderAllies(preview) {
       const livingEnemies = engine.getLivingEnemies(state);
       const orderedAllies = engine.getDisplayOrderedAllies(state);
       const livingAllies = orderedAllies.filter(function (a) {
@@ -369,7 +473,7 @@
       });
 
       const allyCardsHtml = livingAllies
-        .map(function (ally) {
+        .map(function (ally, allyOrderIdx) {
           const isSelected = ally.id === selectedAllyId;
           const flashClass = activeFlashes[ally.id] ? ' ' + activeFlashes[ally.id] : '';
           const cardClasses = [
@@ -395,7 +499,7 @@
               boxClasses.push('is-ultimate');
             } else if (action.isEmptySlot) {
               boxClasses.push('is-empty-slot');
-            } else if (skill.isNoise) {
+            } else if (skill.isNoise || action.isJammed) {
               boxClasses.push('is-noise');
             }
 
@@ -406,6 +510,8 @@
               badges.push('<span class="status-tag tag-vuln">OVERCLOCK</span>');
             } else if (action.isUltimate) {
               badges.push('<span class="status-tag tag-vuln">偶発★大技</span>');
+            } else if (action.isJammed) {
+              badges.push('<span class="status-tag tag-bomb">ジャミング汚染</span>');
             } else if (action.isEmptySlot) {
               badges.push('<span class="status-tag tag-defeated">空き枠</span>');
             } else if (skill.isNoise) {
@@ -484,6 +590,49 @@
                   : ' <span class="panel-hint">(手動)</span>')
               : '';
 
+            let predInlineHtml = '';
+            const allyPrev = preview && preview.allies ? preview.allies[ally.id] : null;
+            if (allyPrev && state.phase === 'PLAYER') {
+              const isEnemySkill = skill.targetType === 'single_enemy' || skill.targetType === 'all_enemies';
+              const predExtras = [];
+              if (allyPrev.noiseShieldGained > 0) {
+                predExtras.push('変換盾+' + allyPrev.noiseShieldGained);
+              }
+              if (allyPrev.selfRecoil > 0) {
+                predExtras.push('自傷-' + allyPrev.selfRecoil);
+              }
+              const extraSuffix = predExtras.length > 0 ? ' / ' + predExtras.join(' / ') : '';
+
+              if (isEnemySkill && Array.isArray(allyPrev.hits) && allyPrev.hits.length > 0) {
+                const hitTexts = allyPrev.hits.map(function (h) {
+                  if (skill.power > 0 || h.damage > 0) {
+                    return '[' + escapeHtml(h.slot) + '] ' + h.damage + 'ダメ' + (h.defeated ? ' KILL' : '');
+                  }
+                  return '[' + escapeHtml(h.slot) + '] ハック/弱体';
+                });
+                predInlineHtml =
+                  '<span class="pred-line">予測: ' +
+                  hitTexts.join(' / ') +
+                  extraSuffix +
+                  (allyPrev.retargeted ? ' <span class="pred-retarget">(自動再照準)</span>' : '') +
+                  '</span>';
+              } else if (!isEnemySkill && Array.isArray(allyPrev.buffs) && allyPrev.buffs.length > 0) {
+                const buffTexts = allyPrev.buffs.map(function (b) {
+                  const tAlly = state.allies.find(function (a) { return a.id === b.allyId; });
+                  const code = tAlly ? tAlly.code : '-';
+                  const parts = [];
+                  if (skill.heal > 0) {
+                    parts.push('HP+' + b.heal);
+                  }
+                  if (skill.shield > 0) {
+                    parts.push('盾+' + b.shield);
+                  }
+                  return escapeHtml(code) + ' ' + (parts.length > 0 ? parts.join('・') : '変化なし');
+                });
+                predInlineHtml = '<span class="pred-line">予測: ' + buffTexts.join(' / ') + extraSuffix + '</span>';
+              }
+            }
+
             skillHtml =
               '<div class="' + boxClasses.join(' ') + '">' +
                 drawOptionsHtml +
@@ -493,7 +642,10 @@
                 '</div>' +
                 '<div class="skill-desc" title="' + escapeHtml(skill.description) + '">' + escapeHtml(skill.description) + '</div>' +
                 '<div class="skill-footer">' +
-                  '<span class="panel-hint">照準: <strong>' + escapeHtml(formatTargetLabel(ally)) + '</strong>' + autoTargetHint + '</span>' +
+                  '<span class="skill-footer-meta">' +
+                    '<span class="panel-hint">照準: <strong>' + escapeHtml(formatTargetLabel(ally)) + '</strong>' + autoTargetHint + '</span>' +
+                    predInlineHtml +
+                  '</span>' +
                   targetControlsHtml +
                 '</div>' +
               '</div>';
@@ -536,6 +688,16 @@
               '</ul>' +
             '</details>';
 
+          const orderControlsDisabled = isBusy || state.phase !== 'PLAYER' || livingAllies.length <= 1;
+          const upDisabled = orderControlsDisabled || allyOrderIdx === 0 ? ' disabled' : '';
+          const downDisabled = orderControlsDisabled || allyOrderIdx === livingAllies.length - 1 ? ' disabled' : '';
+          const orderControlsHtml =
+            '<span class="order-controls" title="行動順（上から順に実行・Shift+↑↓でも入替）">' +
+              '<span class="order-badge">#' + (allyOrderIdx + 1) + '</span>' +
+              '<button type="button" class="order-btn" data-action="move-order" data-ally-id="' + escapeHtml(ally.id) + '" data-delta="-1" title="行動順を1つ前へ (Shift+↑)"' + upDisabled + '>▲</button>' +
+              '<button type="button" class="order-btn" data-action="move-order" data-ally-id="' + escapeHtml(ally.id) + '" data-delta="1" title="行動順を1つ後へ (Shift+↓)"' + downDisabled + '>▼</button>' +
+            '</span>';
+
           return (
             '<article class="' + cardClasses + '" data-ally-id="' + escapeHtml(ally.id) + '">' +
               '<div class="unit-main-row">' +
@@ -543,9 +705,11 @@
                 '<div class="unit-body-col">' +
                   '<div class="unit-top">' +
                     '<div class="unit-title-group">' +
+                      orderControlsHtml +
                       '<span class="slot-badge ally-code">' + escapeHtml(ally.code) + '</span>' +
                       '<span class="unit-name" title="' + escapeHtml(ally.roleLabel) + '">' + escapeHtml(ally.name) + '</span>' +
                       renderAllyMetaBadgesHtml(ally) +
+                      ((ally.jammedTurns || 0) > 0 ? ' <span class="status-tag tag-bomb">次T汚染</span>' : '') +
                     '</div>' +
                     (isSelected ? '<span class="status-tag tag-aim">SELECTED</span>' : '') +
                   '</div>' +
@@ -603,7 +767,8 @@
       els.alliesList.innerHTML = allyCardsHtml + emptySlotsHtml + lostCardsHtml;
     }
 
-    function renderEnemies() {
+    function renderEnemies(preview) {
+      const guaranteeActive = typeof engine.isFirstRecruitGuaranteeActive === 'function' && engine.isFirstRecruitGuaranteeActive(state);
       els.enemiesList.innerHTML = state.enemies
         .map(function (enemy) {
           const flashClass = activeFlashes[enemy.id] ? ' ' + activeFlashes[enemy.id] : '';
@@ -612,7 +777,17 @@
             enemy.defeated ? 'defeated-unit' : 'selectable'
           ].join(' ') + flashClass;
 
+          const enemyPrev = preview && preview.enemies ? preview.enemies[enemy.id] : null;
+          const isKillPredicted = Boolean(!enemy.defeated && enemyPrev && enemyPrev.defeated);
           const hpPct = enemy.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100))) : 0;
+          const hpAfterPct = (!enemy.defeated && enemyPrev && enemy.maxHp > 0)
+            ? Math.max(0, Math.min(100, Math.round((enemyPrev.hpAfter / enemy.maxHp) * 100)))
+            : hpPct;
+          const hpLossPct = Math.max(0, hpPct - hpAfterPct);
+          const hpLossBarHtml = hpLossPct > 0
+            ? '<div class="bar-preview-loss" style="left:' + hpAfterPct + '%;width:' + hpLossPct + '%"></div>'
+            : '';
+
           const salvageEgo = data.EGOS[enemy.salvageEgoId];
 
           const aimers = state.allies
@@ -628,6 +803,9 @@
           if (enemy.defeated) {
             statusTags.push('<span class="status-tag tag-defeated">DEFEATED</span>');
           } else {
+            if (isKillPredicted) {
+              statusTags.push('<span class="status-tag tag-kill">KILL予測</span>');
+            }
             if (enemy.vulnerableTurns > 0) {
               statusTags.push('<span class="status-tag tag-vuln">脆弱 ' + enemy.vulnerableTurns + 'T</span>');
             }
@@ -641,21 +819,56 @@
 
           const skillsPreview = enemy.skills
             .map(function (s) {
-              return escapeHtml(s.name) + '(' + s.power + (s.unstable ? '!' : '') + ')';
+              if (s.allyHeal > 0 && s.power <= 0) {
+                return escapeHtml(s.name) + '(修復+' + s.allyHeal + ')';
+              }
+              const tag = s.targetType === 'all_allies' ? '全体' : '';
+              const suffix = (s.unstable ? '!' : '') + (s.jamAlly ? '汚' : '') + (s.allyShield > 0 ? '+盾' : '');
+              return escapeHtml(s.name) + '(' + tag + s.power + suffix + ')';
             })
             .join(' / ');
+          const intentUi = formatEnemyIntentUi(enemy);
+          const intentRowHtml = intentUi
+            ? '<div class="enemy-intent-row ' + intentUi.cls + '" title="' + escapeHtml(intentUi.rowText) + '">' + escapeHtml(intentUi.rowText) + '</div>'
+            : '';
 
           const spriteHtml = renderSpriteFrame(enemy.iconPath, enemy.name, false);
           const syncPct = Math.round(engine.getEnemyRecruitChance(enemy, { state: state }) * 100);
+          const syncAfterPct = (!enemy.defeated && enemyPrev) ? Math.round(enemyPrev.recruitAfter * 100) : syncPct;
           const isSyncBoosted = !enemy.defeated && (enemy.bugRate > enemy.baseBugRate || enemy.logicBomb);
           const syncBadge = isSyncBoosted
             ? '<span class="status-tag tag-sync-boost">▲ハック同期中</span>'
+            : '';
+          const guaranteeBadge = (!enemy.defeated && guaranteeActive && syncPct === 100)
+            ? '<span class="status-tag tag-sync-boost">初回保証</span>'
             : '';
           const dropPart = enemy.dropPartId ? data.PARTS[enemy.dropPartId] : null;
           const dropPct = Math.round((enemy.isBoss ? data.CONFIG.BOSS_PART_DROP_CHANCE : data.CONFIG.PART_DROP_CHANCE) * 100);
           const dropPartTitle = dropPart
             ? dropPart.name + ' (' + dropPart.shortName + '): ' + dropPart.description
             : '-';
+
+          const hpPredSuffix = (!enemy.defeated && enemyPrev && enemyPrev.hpAfter < enemy.hp)
+            ? ' <span class="pred-arrow">→ ' + enemyPrev.hpAfter + '</span>'
+            : '';
+          let shieldHtml = '';
+          if (enemy.shield > 0) {
+            const shieldPred = (!enemy.defeated && enemyPrev && enemyPrev.shieldAfter !== enemy.shield)
+              ? '→' + enemyPrev.shieldAfter
+              : '';
+            shieldHtml = ' <span class="shield-text">[S+' + enemy.shield + shieldPred + ']</span>';
+          }
+          const bugAfter = (!enemy.defeated && enemyPrev) ? enemyPrev.bugAfter : enemy.bugRate;
+          const bugGainPct = Math.max(0, bugAfter - enemy.bugRate);
+          const bugGainBarHtml = bugGainPct > 0
+            ? '<div class="bar-preview-bug" style="left:' + enemy.bugRate + '%;width:' + bugGainPct + '%"></div>'
+            : '';
+          const bugPredSuffix = bugGainPct > 0
+            ? ' <span class="pred-arrow">→ ' + bugAfter + '%</span>'
+            : '';
+          const syncPredSuffix = (!enemy.defeated && enemyPrev && syncAfterPct !== syncPct)
+            ? ' <span class="pred-arrow">→ <strong>' + syncAfterPct + '%</strong></span>'
+            : '';
 
           return (
             '<article class="' + cardClasses + '" data-enemy-id="' + escapeHtml(enemy.id) + '">' +
@@ -671,19 +884,18 @@
                   '</div>' +
                   '<div class="bars-dual-grid">' +
                     '<div class="bars-row">' +
-                      '<div class="bar-track"><div class="bar-fill-hp enemy-hp" style="width:' + hpPct + '%"></div></div>' +
-                      '<span class="stat-text">HP ' + enemy.hp + '/' + enemy.maxHp +
-                        (enemy.shield > 0 ? ' <span class="shield-text">[S+' + enemy.shield + ']</span>' : '') +
-                      '</span>' +
+                      '<div class="bar-track"><div class="bar-fill-hp enemy-hp" style="width:' + hpAfterPct + '%"></div>' + hpLossBarHtml + '</div>' +
+                      '<span class="stat-text">HP ' + enemy.hp + '/' + enemy.maxHp + hpPredSuffix + shieldHtml + '</span>' +
                     '</div>' +
                     '<div class="bars-row">' +
-                      '<div class="bar-track"><div class="bar-fill-bug" style="width:' + enemy.bugRate + '%"></div></div>' +
-                      '<span class="stat-text bug-text">BUG ' + enemy.bugRate + '%</span>' +
+                      '<div class="bar-track"><div class="bar-fill-bug" style="width:' + enemy.bugRate + '%"></div>' + bugGainBarHtml + '</div>' +
+                      '<span class="stat-text bug-text">BUG ' + enemy.bugRate + '%' + bugPredSuffix + '</span>' +
                     '</div>' +
                   '</div>' +
-                  '<div class="enemy-skills-preview" title="ランダム行動技: ' + skillsPreview + '">行動: ' + skillsPreview + '</div>' +
+                  intentRowHtml +
+                  '<div class="enemy-skills-preview" title="行動パターン: ' + skillsPreview + '">技候補: ' + skillsPreview + '</div>' +
                   '<div class="enemy-compact-meta">' +
-                    '<span>加入 <strong>' + syncPct + '%</strong> ' + syncBadge + (enemy.isBoss ? ' <span class="panel-hint">(BOSS低確率)</span>' : '') + '</span>' +
+                    '<span>加入 <strong>' + syncPct + '%</strong>' + syncPredSuffix + ' ' + syncBadge + guaranteeBadge + (enemy.isBoss ? ' <span class="panel-hint">(BOSS低確率)</span>' : '') + '</span>' +
                     '<span title="' + escapeHtml(dropPartTitle) + '">落(' + dropPct + '%): <strong>' + escapeHtml(dropPart ? dropPart.name : '-') + '</strong></span>' +
                     '<span>自我: <strong>' + escapeHtml(salvageEgo ? salvageEgo.name : '-') + '</strong></span>' +
                   '</div>' +
@@ -813,6 +1025,18 @@
       }
       if (bonuses.turnStartShield > 0) {
         summary.push('毎T盾+' + bonuses.turnStartShield);
+      }
+      if (bonuses.noiseShieldBonus > 0) {
+        summary.push('ノイズ盾+' + bonuses.noiseShieldBonus);
+      }
+      if (bonuses.glitchSquadHeal > 0) {
+        summary.push('バグ回復+' + bonuses.glitchSquadHeal);
+      }
+      if (bonuses.vulnerableExtraBonus > 0) {
+        summary.push('脆弱+' + Math.round(bonuses.vulnerableExtraBonus * 100) + '%');
+      }
+      if (bonuses.shieldedPowerBonus > 0) {
+        summary.push('盾10+威+' + Math.round(bonuses.shieldedPowerBonus * 100) + '%');
       }
       return summary;
     }
@@ -1544,7 +1768,7 @@
     /**
      * 上部横長バトルステージ（背景・左右透過ドット機体・状態HUD）を描画する
      */
-    function renderBattleStage() {
+    function renderBattleStage(preview) {
       if (!els.battleStage) {
         return;
       }
@@ -1673,6 +1897,8 @@
               isAimed ? 'aimed' : ''
             ].join(' ') + animCls;
             const hpPct = enemy.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100))) : 0;
+            const stageKill = Boolean(!enemy.defeated && preview && preview.enemies && preview.enemies[enemy.id] && preview.enemies[enemy.id].defeated);
+            const intentUi = formatEnemyIntentUi(enemy);
 
             return (
               '<div class="' + cls + '" data-stage-enemy-id="' + escapeHtml(enemy.id) + '" data-stage-unit-id="' + escapeHtml(enemy.id) + '">' +
@@ -1685,11 +1911,13 @@
                     '<div class="stage-mini-fill enemy" style="width:' + hpPct + '%"></div>' +
                   '</div>' +
                   '<div class="stage-mini-badges">' +
-                    '<span class="stage-bug-pill">BUG ' + enemy.bugRate + '%</span>' +
+                    '<span class="stage-bug-pill">B' + enemy.bugRate + '%</span>' +
+                    (intentUi ? '<span class="stage-intent-pill ' + intentUi.cls + '" title="' + escapeHtml(intentUi.rowText) + '">' + escapeHtml(intentUi.pillText) + '</span>' : '') +
+                    (stageKill ? '<span class="stage-kill-pill">KILL</span>' : '') +
                     (enemy.syncAnchored ? '<span class="stage-anchor-pill" title="同期アンカー固定">⚓</span>' : '') +
                     (enemy.shield > 0
                       ? '<span class="stage-shd-pill">S+' + enemy.shield + '</span>'
-                      : (enemy.logicBomb ? '<span class="stage-bug-pill">BOMB</span>' : '<span></span>')) +
+                      : (enemy.logicBomb ? '<span class="stage-bug-pill">💣</span>' : '')) +
                   '</div>' +
                 '</div>' +
                 '<div class="stage-sprite-wrap">' +
@@ -1758,12 +1986,14 @@
         items = [
           ['Enter / Space', 'コマンド実行'],
           ['1-3 / ↑↓', '味方選択'],
+          ['Shift+↑↓', '行動順'],
           ['A/B/C / ←→', '敵照準'],
           ['Q/E', '2回ドロー切替'],
           ['4-8', 'アイテム'],
           ['O', '非常解除'],
           ['P', '改造'],
           ['T', '速度'],
+          ['M', '音'],
           ['L', 'ログ'],
           ['?', '説明']
         ];
@@ -1792,7 +2022,13 @@
         (state.endlessMode ? ' [ENDLESS]' : '');
       els.waveTitle.textContent = state.waveTitle;
       els.turnLabel.textContent = 'TURN ' + shownTurn;
-      els.speedToggleBtn.innerHTML = (instantMode ? '演出: 即時' : '演出: 通常') + ' <kbd class="key-hint">T</kbd>';
+      if (doc.body && doc.body.dataset) {
+        doc.body.dataset.speed = speedMode;
+      }
+      const speedLabel = speedMode === 'instant' ? '演出: 即時' : (speedMode === 'fast' ? '演出: 高速' : '演出: 通常');
+      els.speedToggleBtn.innerHTML = speedLabel + ' <kbd class="key-hint">T</kbd>';
+      syncAudioControls();
+      syncBgm();
 
       if (els.bossSignalPill) {
         if (state.isBossEncounter) {
@@ -1809,14 +2045,21 @@
         }
       }
 
+      const currentPreview = (
+        state.phase === 'PLAYER' &&
+        !isBusy &&
+        !flowOverride &&
+        typeof engine.previewPlayerPhase === 'function'
+      ) ? engine.previewPlayerPhase(state) : null;
+
       renderPhaseFlow();
-      renderBattleStage();
+      renderBattleStage(currentPreview);
       renderActionBar();
       renderCombatTicker();
       renderKeyGuide();
       renderRecruitOfferTray();
-      renderAllies();
-      renderEnemies();
+      renderAllies(currentPreview);
+      renderEnemies(currentPreview);
       renderBattleLog();
       renderDraftModal();
       renderPartsModal();
@@ -1938,16 +2181,69 @@
         fx.unitAnimMap[ev.enemyId] = 'stage-lunge-left';
         fx.unitAnimMap[ev.targetAllyId] = 'stage-hit';
         fx.beams.push({ fromId: ev.enemyId, toId: ev.targetAllyId, color: '#ef5350', width: 3 });
+        let allyPopupOffset = 0;
         if (typeof ev.damage === 'number') {
-          fx.popups.push({ unitId: ev.targetAllyId, text: '-' + ev.damage, variant: 'popup-dmg', offsetY: 0 });
+          fx.popups.push({ unitId: ev.targetAllyId, text: '-' + ev.damage, variant: 'popup-dmg', offsetY: allyPopupOffset });
+          allyPopupOffset -= 16;
+        }
+        if (ev.jammed) {
+          fx.popups.push({ unitId: ev.targetAllyId, text: 'JAMMED!', variant: 'popup-glitch', offsetY: allyPopupOffset });
+          allyPopupOffset -= 16;
         }
         if (ev.allyLost) {
-          fx.popups.push({ unitId: ev.targetAllyId, text: 'SIGNAL LOST', variant: 'popup-lost', offsetY: -18 });
+          fx.popups.push({ unitId: ev.targetAllyId, text: 'SIGNAL LOST', variant: 'popup-lost', offsetY: allyPopupOffset });
           fx.callout = { text: 'SIGNAL LOST // 永久ロスト', cls: 'callout-lost' };
           fx.shake = true;
         } else if (ev.damage && ev.damage >= 22) {
           fx.shake = true;
         }
+      } else if (ev.type === 'enemy_aoe_attack') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-lunge-left';
+        (ev.allyHits || []).forEach(function (hit) {
+          fx.unitAnimMap[hit.allyId] = 'stage-hit';
+          fx.beams.push({ fromId: ev.enemyId, toId: hit.allyId, color: '#f97316', width: 2.5 });
+          fx.popups.push({
+            unitId: hit.allyId,
+            text: '-' + (hit.damage || 0),
+            variant: 'popup-dmg',
+            offsetY: 0
+          });
+          if (hit.lostNow) {
+            fx.popups.push({
+              unitId: hit.allyId,
+              text: 'SIGNAL LOST',
+              variant: 'popup-lost',
+              offsetY: -18
+            });
+          }
+        });
+        fx.shake = true;
+        fx.callout = ev.anyAllyLost
+          ? { text: 'SIGNAL LOST // 敵全体攻撃で永久ロスト', cls: 'callout-lost' }
+          : { text: 'ALERT // ' + ev.skillName + '（全体攻撃）', cls: 'callout-enemy' };
+      } else if (ev.type === 'enemy_support') {
+        fx.unitAnimMap[ev.enemyId] = 'stage-support-pulse';
+        if (ev.targetEnemyId) {
+          fx.unitAnimMap[ev.targetEnemyId] = 'stage-support-pulse';
+          if (ev.targetEnemyId !== ev.enemyId) {
+            fx.beams.push({ fromId: ev.enemyId, toId: ev.targetEnemyId, color: '#34d399', width: 2.5, curved: true });
+          }
+          let off = 0;
+          if (ev.healAdded > 0) {
+            fx.popups.push({ unitId: ev.targetEnemyId, text: '+' + ev.healAdded + ' HP', variant: 'popup-heal', offsetY: off });
+            off -= 16;
+          }
+          if (ev.shieldAdded > 0) {
+            fx.popups.push({ unitId: ev.targetEnemyId, text: '+' + ev.shieldAdded + ' SHD', variant: 'popup-shield', offsetY: off });
+          }
+        }
+        fx.callout = { text: 'ENEMY ASSIST // ' + ev.skillName, cls: 'callout-enemy' };
+      } else if (ev.type === 'part_glitch_heal') {
+        (ev.targetIds || []).forEach(function (id) {
+          fx.unitAnimMap[id] = 'stage-support-pulse';
+          fx.popups.push({ unitId: id, text: '+' + ev.amount + ' HP', variant: 'popup-heal', offsetY: -12 });
+        });
+        fx.callout = { text: 'HARVESTER // バグ共鳴回復 +' + ev.amount, cls: 'callout-recruit' };
       } else if (ev.type === 'enemy_glitch_void') {
         fx.unitAnimMap[ev.enemyId] = 'stage-glitch-burst';
         fx.beams.push({ fromId: ev.enemyId, toCenterVoid: true, color: '#c084fc', width: 3, curved: true });
@@ -2136,9 +2432,97 @@
       return fx;
     }
 
+    function mapEventToSfx(ev) {
+      if (!ev) {
+        return null;
+      }
+      if (ev.type === 'ally_action') {
+        if (ev.isUltimate) return 'ultimate';
+        if (Array.isArray(ev.defeatedEnemyIds) && ev.defeatedEnemyIds.length > 0) return 'enemy_defeat';
+        if (ev.skillType === 'hack') return 'hack_inject';
+        const totalDmg = (ev.hits || []).reduce(function (s, h) { return s + (h.damage || 0); }, 0);
+        return totalDmg >= 28 ? 'hit_heavy' : 'hit_light';
+      }
+      if (ev.type === 'ally_support' || ev.type === 'part_glitch_heal' || ev.type === 'enemy_support') {
+        return 'support_buff';
+      }
+      if (ev.type === 'enemy_attack') {
+        return ev.allyLost ? 'ally_lost' : 'enemy_attack';
+      }
+      if (ev.type === 'enemy_aoe_attack') {
+        return ev.anyAllyLost ? 'ally_lost' : 'enemy_attack';
+      }
+      if (typeof ev.type === 'string' && ev.type.indexOf('enemy_glitch_') === 0) {
+        if (ev.anyAllyLost) return 'ally_lost';
+        return 'glitch_burst';
+      }
+      if (ev.type === 'enemy_recruit_offer') return 'recruit_offer';
+      if (ev.type === 'enemy_recruited') return 'recruit_join';
+      if (ev.type === 'part_dropped') return 'part_drop';
+      if (ev.type === 'phase_change') {
+        if (ev.phase === 'SALVAGE') return 'victory';
+        if (ev.phase === 'DEFEAT') return 'defeat';
+      }
+      return null;
+    }
+
+    function pickRepresentativeSfx(events) {
+      const priority = [
+        'ally_lost',
+        'defeat',
+        'victory',
+        'recruit_offer',
+        'ultimate',
+        'enemy_defeat',
+        'glitch_burst',
+        'enemy_attack',
+        'hit_heavy',
+        'hack_inject',
+        'support_buff',
+        'hit_light'
+      ];
+      const keys = (events || []).map(mapEventToSfx).filter(Boolean);
+      for (let i = 0; i < priority.length; i += 1) {
+        if (keys.indexOf(priority[i]) !== -1) {
+          return priority[i];
+        }
+      }
+      return keys[0] || null;
+    }
+
+    function isHighlightHitStop(ev) {
+      if (!ev) {
+        return false;
+      }
+      if (ev.isUltimate || ev.type === 'enemy_recruit_offer') {
+        return true;
+      }
+      if (ev.type === 'enemy_attack' && ev.allyLost) {
+        return true;
+      }
+      if (ev.type === 'enemy_aoe_attack' && ev.anyAllyLost) {
+        return true;
+      }
+      if (typeof ev.type === 'string' && ev.type.indexOf('enemy_glitch_') === 0) {
+        if (ev.enemyDefeated || ev.anyAllyLost || ev.targetDefeated) {
+          return true;
+        }
+        if (Array.isArray(ev.enemyHits) && ev.enemyHits.some(function (h) { return h.defeatedNow; })) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     async function playEvents(events, collectEnemySummary) {
-      const stepMs = instantMode ? 0 : 460;
+      const stepMs = speedMode === 'instant' ? 0 : (speedMode === 'fast' ? 190 : 460);
       const summaryLines = [];
+      if (stepMs === 0) {
+        const repSfx = pickRepresentativeSfx(events);
+        if (repSfx) {
+          playSfx(repSfx);
+        }
+      }
 
       for (let i = 0; i < events.length; i += 1) {
         const ev = events[i];
@@ -2159,6 +2543,23 @@
           activeFlashes[ev.enemyId] = 'flash-action';
           activeFlashes[ev.targetAllyId] = 'flash-damage';
           tickerKind = ev.allyLost ? 'lost' : 'enemy';
+        } else if (ev.type === 'enemy_aoe_attack') {
+          activeFlashes[ev.enemyId] = 'flash-action';
+          (ev.allyHits || []).forEach(function (hit) {
+            activeFlashes[hit.allyId] = 'flash-damage';
+          });
+          tickerKind = ev.anyAllyLost ? 'lost' : 'enemy';
+        } else if (ev.type === 'enemy_support') {
+          activeFlashes[ev.enemyId] = 'flash-action';
+          if (ev.targetEnemyId) {
+            activeFlashes[ev.targetEnemyId] = 'flash-support';
+          }
+          tickerKind = 'enemy';
+        } else if (ev.type === 'part_glitch_heal') {
+          (ev.targetIds || []).forEach(function (id) {
+            activeFlashes[id] = 'flash-support';
+          });
+          tickerKind = 'part';
         } else if (ev.type === 'enemy_glitch_void') {
           activeFlashes[ev.enemyId] = 'flash-glitch';
           tickerKind = 'glitch';
@@ -2212,10 +2613,18 @@
           }
         }
 
+        if (stepMs > 0) {
+          const sfxKey = mapEventToSfx(ev);
+          if (sfxKey) {
+            playSfx(sfxKey);
+          }
+        }
+
         activeStageFx = buildStageFxForEvent(ev);
         render();
         if (stepMs > 0) {
-          await delay(stepMs);
+          const extraHitStop = (speedMode === 'fast' && isHighlightHitStop(ev)) ? 110 : 0;
+          await delay(stepMs + extraHitStop);
         }
       }
       activeFlashes = {};
@@ -2227,6 +2636,9 @@
       if (isBusy || state.phase !== 'PLAYER' || Date.now() - lastExecuteFinishedAt < 180) {
         return;
       }
+
+      const isInstant = speedMode === 'instant';
+      const enemyPreWaitMs = isInstant ? 0 : (speedMode === 'fast' ? 120 : 260);
 
       isBusy = true;
       setStatus('');
@@ -2240,17 +2652,18 @@
       if (state.phase === 'ENEMY') {
         flowOverride = 'ENEMY';
         tickerKind = 'enemy';
-        tickerMessage = 'エネミー・フェーズ突入：ランダム行動判定中...';
-        activeStageFx = instantMode ? null : {
+        tickerMessage = 'エネミー・フェーズ突入：敵予告行動＆バグ判定中...';
+        playSfx('enemy_phase');
+        activeStageFx = isInstant ? null : {
           unitAnimMap: {},
           beams: [],
           popups: [],
-          callout: { text: 'ENEMY PHASE // RANDOM & BUG', cls: 'callout-enemy' },
+          callout: { text: 'ENEMY PHASE // INTENT & BUG', cls: 'callout-enemy' },
           shake: false
         };
         render();
-        if (!instantMode) {
-          await delay(260);
+        if (enemyPreWaitMs > 0) {
+          await delay(enemyPreWaitMs);
         }
         const enemyRes = engine.executeEnemyPhase(state);
         const enemySummary = await playEvents(enemyRes.events || [], true);
@@ -2261,7 +2674,7 @@
         }
       }
 
-      if (instantMode) {
+      if (isInstant) {
         await delay(80);
       }
 
@@ -2281,11 +2694,14 @@
         }
         if (draftSelection.has(idx)) {
           draftSelection.delete(idx);
+          playSfx('ui_select');
           setStatus('');
         } else if (draftSelection.size >= data.CONFIG.DRAFT_PICK_COUNT) {
+          playSfx('ui_cancel');
           setStatus('選択できる自我データは ' + data.CONFIG.DRAFT_PICK_COUNT + ' つまでです。');
         } else {
           draftSelection.add(idx);
+          playSfx('ui_select');
           setStatus('');
         }
         render();
@@ -2297,6 +2713,7 @@
         }
         draftSelection.clear();
         const res = engine.rerollStarterDraft(state);
+        playSfx(res.ok ? 'item_use' : 'ui_cancel');
         setStatus(res.ok ? '候補を再抽選しました。' : res.error);
         render();
       }
@@ -2306,17 +2723,20 @@
           return;
         }
         if (draftSelection.size !== data.CONFIG.DRAFT_PICK_COUNT) {
+          playSfx('ui_cancel');
           setStatus('自我データを ' + data.CONFIG.DRAFT_PICK_COUNT + ' つ選択してください（現在 ' + draftSelection.size + '）。');
           return;
         }
         const picked = Array.from(draftSelection).sort(function (a, b) { return a - b; });
         const res = engine.confirmStarterDraft(state, picked);
         if (res.ok) {
+          playSfx('ui_confirm');
           draftSelection.clear();
           setStatus('');
           tickerKind = 'system';
           tickerMessage = 'セクター' + state.wave + ' 開始！ターゲットやアイテムを決めて実行してください。';
         } else {
+          playSfx('ui_cancel');
           setStatus(res.error);
         }
         render();
@@ -2331,18 +2751,22 @@
           return;
         }
         if ((state.items[itemId] || 0) <= 0) {
+          playSfx('ui_cancel');
           setStatus(data.ITEMS[itemId].name + ' は在庫がありません。');
           return;
         }
         if (itemId === 'overclock') {
           if (selectedAlly.turnAction && selectedAlly.turnAction.overclocked) {
+            playSfx('ui_cancel');
             setStatus(selectedAlly.code + ' はこのターンすでにリミッター解除済みです。');
             return;
           }
+          playSfx('ui_select');
           openOverclockModal(selectedAlly, 'item');
           return;
         }
         const res = engine.useItem(state, itemId, selectedAlly.id);
+        playSfx(res.ok ? 'item_use' : 'ui_cancel');
         setStatus(res.ok ? res.message : res.error);
         if (res.ok && itemId === 'sync_anchor') {
           tickerKind = 'recruit';
@@ -2369,6 +2793,11 @@
         if (!res) {
           return;
         }
+        if (res.ok) {
+          playSfx(action === 'dismantle' ? 'support_buff' : 'recruit_join');
+        } else {
+          playSfx('ui_cancel');
+        }
         if (res.ok && res.ally) {
           selectedAllyId = res.ally.id;
         }
@@ -2389,14 +2818,17 @@
           return;
         }
         if (selectedAlly.turnAction && selectedAlly.turnAction.overclocked) {
+          playSfx('ui_cancel');
           setStatus(selectedAlly.code + ' はこのターンすでにリミッター解除済みです。');
           return;
         }
         const ocCost = engine.getEmergencyOverclockCost(selectedAlly);
         if (selectedAlly.hp <= ocCost) {
+          playSfx('ui_cancel');
           setStatus('非常解除にはHPが ' + (ocCost + 1) + ' 以上必要です。');
           return;
         }
+        playSfx('ui_select');
         openOverclockModal(selectedAlly, 'emergency');
       }
 
@@ -2409,6 +2841,7 @@
         const res = overclockMode === 'emergency'
           ? engine.useEmergencyOverclock(state, selectedAlly.id, { egoIndex: egoIndex })
           : engine.useItem(state, 'overclock', selectedAlly.id, { egoIndex: egoIndex });
+        playSfx(res.ok ? 'overclock' : 'ui_cancel');
         setStatus(res.ok ? res.message : res.error);
         render();
       }
@@ -2416,6 +2849,7 @@
       function doSalvageProceed() {
         pendingReplace = null;
         const res = engine.proceedToNextWave(state);
+        playSfx(res.ok ? 'ui_confirm' : 'ui_cancel');
         setStatus(res.ok ? '' : res.error);
         if (res.ok) {
           if (res.enteredRest) {
@@ -2434,6 +2868,7 @@
 
       function doLeaveRest() {
         const res = engine.leaveRestPhase(state);
+        playSfx(res.ok ? 'ui_confirm' : 'ui_cancel');
         setStatus(res.ok ? '' : res.error);
         if (res.ok) {
           tickerKind = 'system';
@@ -2465,11 +2900,23 @@
         if (e.target.closest('details')) {
           return;
         }
+        const moveOrderBtn = e.target.closest('[data-action="move-order"]');
+        if (moveOrderBtn) {
+          e.stopPropagation();
+          const allyId = moveOrderBtn.getAttribute('data-ally-id');
+          const delta = Number(moveOrderBtn.getAttribute('data-delta'));
+          const res = engine.moveAllyActionOrder(state, allyId, delta);
+          playSfx(res.ok ? 'ui_select' : 'ui_cancel');
+          setStatus(res.ok ? '' : res.error);
+          render();
+          return;
+        }
         const drawOptBtn = e.target.closest('[data-action="select-draw-option"]');
         if (drawOptBtn) {
           const allyId = drawOptBtn.getAttribute('data-ally-id');
           const optIdx = Number(drawOptBtn.getAttribute('data-option-index'));
           const res = engine.selectAllyDrawnOption(state, allyId, optIdx);
+          playSfx(res.ok ? 'ui_select' : 'ui_cancel');
           setStatus(res.ok ? '' : res.error);
           render();
           return;
@@ -2479,6 +2926,7 @@
           const allyId = targetBtn.getAttribute('data-ally-id');
           const targetId = targetBtn.getAttribute('data-target-id');
           const res = engine.setAllyTarget(state, allyId, targetId);
+          playSfx(res.ok ? 'ui_select' : 'ui_cancel');
           setStatus(res.ok ? '' : res.error);
           render();
           return;
@@ -2492,6 +2940,7 @@
           });
           if (ally && !ally.lost) {
             selectedAllyId = ally.id;
+            playSfx('ui_select');
             setStatus('');
             render();
           }
@@ -2615,6 +3064,7 @@
 
         if (partAction === 'equip') {
           const res = engine.equipPart(state, instanceId, allyId);
+          playSfx(res.ok ? 'ui_confirm' : 'ui_cancel');
           setStatus(res.ok ? res.message : res.error);
           if (res.ok) {
             tickerKind = 'part';
@@ -2625,6 +3075,7 @@
         }
         if (partAction === 'discard') {
           const res = engine.discardPart(state, instanceId);
+          playSfx(res.ok ? 'ui_cancel' : 'ui_cancel');
           setStatus(res.ok ? res.message : res.error);
           render();
           return true;
@@ -2862,10 +3313,55 @@
       els.resultRestartBtn.addEventListener('click', restartGame);
 
       function toggleSpeedMode() {
-        instantMode = !instantMode;
-        saveInstantMode(instantMode);
+        speedMode = speedMode === 'normal' ? 'fast' : (speedMode === 'fast' ? 'instant' : 'normal');
+        saveSpeedMode(speedMode);
+        playSfx('ui_select');
         render();
       }
+
+      function handleToggleAudioMute() {
+        if (!audio) {
+          return;
+        }
+        if (typeof audio.unlock === 'function') {
+          audio.unlock();
+        }
+        audio.toggleMute();
+        if (!audio.isMuted()) {
+          playSfx('ui_select');
+          syncBgm();
+        }
+        syncAudioControls();
+      }
+
+      if (els.audioMuteBtn) {
+        els.audioMuteBtn.addEventListener('click', handleToggleAudioMute);
+      }
+      if (els.audioVolumeSlider) {
+        els.audioVolumeSlider.addEventListener('input', function () {
+          if (!audio) {
+            return;
+          }
+          if (typeof audio.unlock === 'function') {
+            audio.unlock();
+          }
+          const nextVol = Number(els.audioVolumeSlider.value) / 100;
+          audio.setVolume(nextVol);
+          if (nextVol > 0 && audio.isMuted()) {
+            audio.setMuted(false);
+          }
+          syncAudioControls();
+        });
+      }
+
+      // ブラウザ側の Autoplay 制限解除用：初回ユーザー操作でオーディオをアンロックする
+      function unlockAudioOnce() {
+        if (audio && typeof audio.unlock === 'function') {
+          audio.unlock();
+          syncBgm();
+        }
+      }
+      doc.addEventListener('pointerdown', unlockAudioOnce, { capture: true, passive: true });
 
       function toggleRulesModal(forceOpen) {
         const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : isModalOpen(els.rulesModal) === false;
@@ -2907,6 +3403,7 @@
 
       // キーボードショートカット（モーダル優先 → フェーズ別操作、ボタン二重発火抑止）
       function handleKeyDown(e) {
+        unlockAudioOnce();
         if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) {
           return;
         }
@@ -2922,6 +3419,11 @@
         }
 
         const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (key === 'm') {
+          e.preventDefault();
+          handleToggleAudioMute();
+          return;
+        }
 
         // 最上位モーダル優先
         if (isModalOpen(els.rulesModal)) {
@@ -3069,6 +3571,18 @@
             e.preventDefault();
             selectedAllyId = target.id;
             setStatus('');
+            render();
+          }
+          return;
+        }
+
+        if (e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+          const selectedAlly = ensureSelectedAlly();
+          if (selectedAlly && livingAllies.length > 1) {
+            e.preventDefault();
+            const delta = key === 'ArrowUp' ? -1 : 1;
+            const res = engine.moveAllyActionOrder(state, selectedAlly.id, delta);
+            setStatus(res.ok ? '' : res.error);
             render();
           }
           return;

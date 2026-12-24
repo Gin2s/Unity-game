@@ -18,6 +18,8 @@
         <span id="boss-signal-pill" class="boss-signal-pill">次戦BOSS: 35%</span>
       </div>
       <div class="top-right">
+        <button id="audio-mute-btn" class="btn btn-ghost" type="button" title="効果音・BGMのオン/オフ切替">🔊 音: ON <kbd class="key-hint">M</kbd></button>
+        <input id="audio-volume-slider" class="audio-volume-slider" type="range" min="0" max="100" step="5" value="70" title="マスター音量">
         <button id="fullscreen-btn" class="btn btn-ghost hidden" type="button" title="全画面表示の切り替え">全画面 <kbd class="key-hint">F11</kbd></button>
         <button id="speed-toggle-btn" class="btn btn-ghost" type="button">演出: 通常 <kbd class="key-hint">T</kbd></button>
         <button id="rules-btn" class="btn btn-ghost" type="button">仕様・操作説明 <kbd class="key-hint">?</kbd></button>
@@ -81,14 +83,16 @@
       </div>
     </section>
 
-    <!-- ライブ実況・直前ターン要約バー -->
-    <section id="combat-ticker" class="combat-ticker" aria-live="polite">
-      <span id="ticker-badge" class="ticker-badge">LIVE</span>
-      <span id="ticker-text" class="ticker-text">初期手札を選択して出撃してください。</span>
-    </section>
+    <!-- ライブ実況・キーボードガイド統合ストリップ -->
+    <div id="hud-strip" class="hud-strip">
+      <section id="combat-ticker" class="combat-ticker" aria-live="polite">
+        <span id="ticker-badge" class="ticker-badge">LIVE</span>
+        <span id="ticker-text" class="ticker-text">初期手札を選択して出撃してください。</span>
+      </section>
 
-    <!-- キーボード操作ガイドバー（現在フェーズに応じたショートカット案内） -->
-    <div id="key-guide-bar" class="key-guide-bar" aria-live="polite"></div>
+      <!-- キーボード操作ガイドバー（現在フェーズに応じたショートカット案内） -->
+      <div id="key-guide-bar" class="key-guide-bar" aria-live="polite"></div>
+    </div>
 
     <!-- 非ブロッキング同期確保トレイ（撃破した敵の即参戦・入替・解体を戦闘テンポを止めず選択） -->
     <section id="recruit-offer-tray" class="recruit-offer-tray hidden" aria-live="polite"></section>
@@ -105,7 +109,7 @@
 
       <section id="enemies-panel" class="column-panel">
         <div class="panel-header">
-          <h2>ENEMY UNITS // 敵A・B・C（完全ランダム行動）</h2>
+          <h2>ENEMY UNITS // 敵A・B・C（予告行動＆バグ暴走）</h2>
           <span class="panel-hint">クリックで選択中味方の攻撃対象に設定</span>
         </div>
         <div id="enemies-list" class="unit-list"></div>
@@ -273,8 +277,9 @@
             <li><strong>3. セクター複数戦 &amp; 予兆％ランダムボス:</strong> 各セクターでは複数回の戦闘を行い、次戦のBOSS接近率（1戦目後35% → 2戦目後70% → 3戦目後100%確定）に応じて各セクター固有ボスが出現します。</li>
             <li><strong>4. 整備ドック（休憩フェーズ）:</strong> ボス撃破後に進入し、全機HP30%自動修復に加えて<strong>戦闘中は外せないパーツの自由な取り外し・機体間移植</strong>と、4種の整備メニュー（全修復・物資補充・パーツ精製・最大HP強化）から2つを選択できます。</li>
             <li><strong>5. アイテム・同期アンカー &amp; 回復自動照準:</strong> 解除セルで★大技(1.35倍)、<strong>非常解除</strong>でHP消費★大技(1.45倍)、<strong>同期アンカー</strong>（<code>8</code>）でボス含む敵1体の乗っ取り同期率を+15%底上げできます。単体回復・シールド支援はHP＋シールド合計が最小の味方へ自動追従します。</li>
-            <li><strong>6. バグ6系統・即参戦選択・世代強化・ボス鹵獲:</strong> 敵は6系統のバグ誤作動（暴走全体攻撃含む）を起こします。撃破時の乗っ取り成功時は上部トレイへ「同期確保」され、戦闘中に<strong>1クリック/<code>Y</code>で即参戦（同ターン即行動）</strong>・満員時は<strong>既存機と入替（装着パーツ自動回収）</strong>・見送り時は<strong>解体（全機回復＋物資補給）</strong>を選択可。後半世代（Gen-2〜4）ほど高能力で、低確率ながら<strong>ボス（固有特性付き）</strong>も味方にできます。バランス調整は <code>prototype/balance.js</code> で行えます。</li>
-            <li><strong>7. キーボード操作:</strong> <code>Enter</code> / <code>Space</code> で実行・決定、<code>1-3</code>（<code>↑/↓</code>）で味方選択、<code>A/B/C</code>（<code>←/→</code>）で敵照準、<code>Q/E</code> で2回ドロー切替、<code>4-8</code> でアイテム（<code>8</code>は同期アンカー）、<code>Y/X</code> で同期候補即参戦/解体、<code>O</code> で非常解除、<code>P</code> で改造、<code>T</code> で演出速度、<code>L</code> でログ開閉、<code>Esc</code> でモーダル閉じ。</li>
+            <li><strong>6. バグ6系統・即参戦選択・世代強化・ボス鹵獲・初回同期保証:</strong> 敵は6系統のバグ誤作動（暴走全体攻撃含む）を起こします。撃破時の乗っ取り成功時は上部トレイへ「同期確保」され、戦闘中に<strong>1クリック/<code>Y</code>で即参戦（同ターン即行動）</strong>・満員時は<strong>既存機と入替（装着パーツ自動回収）</strong>・見送り時は<strong>解体（全機回復＋物資補給）</strong>を選択可。後半世代（Gen-2〜4）ほど高能力で、低確率ながら<strong>ボス（固有特性付き）</strong>も味方にできます。また S1-1 で未確保の場合は最後の1体撃破時に確定で同期確保されます。バランス調整は <code>prototype/balance.js</code> で行えます。</li>
+            <li><strong>7. キーボード操作 &amp; 予測・演出・音声:</strong> <code>Enter</code> / <code>Space</code> で実行・決定、<code>1-3</code>（<code>↑/↓</code>）で味方選択、<strong><code>Shift+↑/↓</code>（または▲▼ボタン）で味方の行動順入替</strong>、<code>A/B/C</code>（<code>←/→</code>）で敵照準、<code>Q/E</code> で2回ドロー切替、<code>4-8</code> でアイテム（<code>8</code>は同期アンカー）、<code>Y/X</code> で同期候補即参戦/解体、<code>O</code> で非常解除、<code>P</code> で改造、<code>T</code> で演出速度（通常 / 高速 / 即時）、<strong><code>M</code> で音ミュート</strong>、<code>L</code> でログ開閉、<code>Esc</code> でモーダル閉じ。選択中の行動による予測ダメージ・到達バグ率・<code>KILL予測</code> はカード上にリアルタイム表示されます。</li>
+            <li><strong>8. 敵インテント・新敵技・シナジー拡張:</strong> 敵はターン開始時に次行動（<code>⚠不安定大技</code>・<code>💥全体攻撃</code>・<code>✚敵修復/防壁</code>・<code>⚡通信汚染</code>）を事前予告します（ただしバグ率に応じて誤作動します）。中〜後半は全10種の改造パーツ（ノイズ変換・バグ共鳴回復・弱点解析・防壁連動など）と、高リスク・ハイリターンのピーキー自我を組み合わせた構築が可能です。</li>
           </ul>
         </div>
       </div>
@@ -284,6 +289,8 @@
   <script src="balance.js"></script>
   <script src="src/data.js"></script>
   <script src="src/engine.js"></script>
+  <script src="audio/sfx_manifest.js"></script>
+  <script src="src/audio.js"></script>
   <script src="src/ui.js"></script>
   <script src="src/main.js"></script>
 </body>

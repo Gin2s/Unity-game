@@ -133,6 +133,7 @@
     ENEMY_RECRUIT_BUG_FACTOR:       0.0025,// バグ度1%あたりの加入率加算 (+0.25%/pt)
     ENEMY_RECRUIT_LOGIC_BOMB_BONUS: 0.1,   // 論理爆弾付与中の加入率ボーナス (+10%)
     ENEMY_RECRUIT_MAX_CHANCE:       0.45,  // 通常敵の乗っ取り加入率上限 (45%)
+    FIRST_RECRUIT_GUARANTEE_UNTIL_ENCOUNTER: 1, // セクター1でこの戦闘番号以下、かつランでまだ一度も同期確保が出ていない場合、最後の1体の撃破で確定同期確保（0で無効）
     BOSS_RECRUIT_RATE_MULTIPLIER:   0.35,  // ボス撃破時の通常乗っ取り率に対する倍率 (35%)
     BOSS_RECRUIT_MAX_CHANCE:        0.30,  // ボス乗っ取り率の上限 (30%・同期アンカー併用時の上限)
     SYNC_ANCHOR_RECRUIT_BONUS:      0.15,  // 同期アンカー使用時の乗っ取り同期率加算 (+15%)

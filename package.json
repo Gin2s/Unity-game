@@ -10,7 +10,8 @@
     "test": "node --test prototype/tests/engine.test.mjs",
     "balance": "node prototype/tools/check_balance.mjs",
     "sprites": "node prototype/tools/generate_sprites.mjs",
-    "backgrounds": "node prototype/tools/generate_backgrounds.mjs"
+    "backgrounds": "node prototype/tools/generate_backgrounds.mjs",
+    "audio": "node prototype/tools/generate_audio.mjs"
   },
   "devDependencies": {
     "electron": "^45.4.1"

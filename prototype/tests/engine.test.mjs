@@ -72,12 +72,22 @@ function pushTestAlly(state, code, name, maxHp = 80, egoIds = ['phantom_spike', 
     lost: false,
     recruited: true,
     egoSlots: ArkData.CONFIG.BASE_EGO_SLOTS,
+    jammedTurns: 0,
     parts: [],
     egos: egoIds.map((id) => ArkData.cloneEgo(id)),
     turnAction: null
   };
   state.allies.push(ally);
   return ally;
+}
+
+/**
+ * 既存の手動敵フェーズテストで RNG 配列が直接スキル抽選に使われるよう事前インテントを消去する
+ */
+function clearEnemyIntents(state) {
+  (state.enemies || []).forEach((enemy) => {
+    enemy.intent = null;
+  });
 }
 
 test('1. DRAFT フェーズ初期化（味方1体・候補6件の役割保証・再抽選・不正拒否・3枚確定で PLAYER へ）', () => {
@@ -384,6 +394,7 @@ test('6. ハッキング連動・乗っ取り同期（引き下げ後加入率�
   // 6-B: 論理爆弾起爆を伴うバグ自滅撃破時に +10% ボーナスが乗って同期確保され、PLAYER中に即参戦＆即ドローする
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     state.enemies[0].bugRate = 100;
     state.enemies[0].logicBomb = true;
@@ -415,6 +426,7 @@ test('7. 敵フェーズのバグ・ランダム行動（1点集中 / 空間空�
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
     pushTestAlly(state, 'SUB-01', '護衛機', 90);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     state.enemies.forEach((e) => {
       e.bugRate = 0;
@@ -433,6 +445,7 @@ test('7. 敵フェーズのバグ・ランダム行動（1点集中 / 空間空�
   // 7-B: 空振り＆反動自滅＋論理爆弾起爆＋誤射
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     const eA = state.enemies[0];
     const eB = state.enemies[1];
@@ -468,6 +481,7 @@ test('7. 敵フェーズのバグ・ランダム行動（1点集中 / 空間空�
   // 7-C: 最後の敵が自滅したら即座に SALVAGE へ遷移する
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     state.enemies[0].defeated = true;
     state.enemies[0].hp = 0;
@@ -488,6 +502,7 @@ test('7. 敵フェーズのバグ・ランダム行動（1点集中 / 空間空�
 test('8. 味方HP0での永久ロスト（搭載自我の喪失・引き継ぎ不可・全滅で DEFEAT）', () => {
   const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'junk09']);
   const ally1 = pushTestAlly(state, 'SUB-01', '鹵獲ドローン', 70, ['ego_berserker']);
+  clearEnemyIntents(state);
   state.phase = 'ENEMY';
   state.allies[0].hp = 1;
   state.enemies.forEach((e) => {
@@ -757,6 +772,7 @@ test('11. 改造パーツシステム（ドロップ・分母+1・HP+30・2回�
 
     // ally が撃破されると装着パーツも失われ lostRecords.lostParts に記録される
     ally.hp = 1;
+    clearEnemyIntents(state);
     state.enemies.forEach((e) => { e.bugRate = 0; });
     ArkEngine.executeEnemyPhase(state, createSeqRng([0.0, 0.99, 0.0, 0.0, 0.99, 0.9, 0.0, 0.99, 0.9], 0.9));
     assert.equal(ally.lost, true);
@@ -1219,6 +1235,7 @@ test('16. ロスト残骸の下部配置ソート（新規加入後も残骸が�
     state.recruitSeq = 1;
 
     state.phase = 'ENEMY';
+    clearEnemyIntents(state);
     ark01.hp = 1;
     state.enemies.forEach((e) => {
       e.bugRate = 0;
@@ -1354,6 +1371,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
     const sub01 = pushTestAlly(state, 'SUB-01', '前衛機', 90);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     state.enemies.forEach((e) => {
       e.hp = 100;
@@ -1382,6 +1400,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
 
     // 味方生存中に aoe_overflow で他敵を倒せば報酬処理が動き、全員同時0なら DEFEAT 優先＆非加入
     const simState = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(simState);
     simState.phase = 'ENEMY';
     simState.allies[0].hp = 1;
     simState.allies[0].shield = 0;
@@ -1402,6 +1421,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
   // 17-D: void_whiff（通常技は設定確率未満でのみ反動、unstable技は確定反動）
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     const eA = state.enemies[0];
     const eB = state.enemies[1];
@@ -1433,6 +1453,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
   // 17-E: misfire（複数生存時は他敵優先、1体のみ時は自爆）
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     state.enemies[0].bugRate = 100;
     state.enemies[0].hp = 100;
@@ -1452,6 +1473,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
 
     // 単独（e0 のみ生存）時は自爆になる
     state.phase = 'ENEMY';
+    clearEnemyIntents(state);
     state.enemies[1].defeated = true;
     state.enemies[1].hp = 0;
     const res2 = ArkEngine.executeEnemyPhase(
@@ -1466,6 +1488,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
   // 17-F: expose_crash（防壁崩壊＆次ターン脆弱付与＋論理爆弾連動）
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     const eA = state.enemies[0];
     eA.bugRate = 100;
@@ -1494,6 +1517,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
   // 17-G: bug_spread（複数時は他敵全員へ拡散、単独時は自己加算）
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     state.phase = 'ENEMY';
     const eA = state.enemies[0];
     const eB = state.enemies[1];
@@ -1517,6 +1541,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
 
     // 単独時
     state.phase = 'ENEMY';
+    clearEnemyIntents(state);
     eB.defeated = true;
     eB.hp = 0;
     eA.bugRate = 50;
@@ -1535,6 +1560,7 @@ test('17. バランス調整シート(balance.js)統合・基礎バグ率抑制�
   // 17-H: mis_assist（HP+シールド最小の味方へシールド誤付与）
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     const ark01 = state.allies[0];
     const sub01 = pushTestAlly(state, 'SUB-01', '消耗味方', 90);
     ark01.hp = 90;
@@ -1572,6 +1598,7 @@ test('18. 選択式即参戦・後半世代強化・低確率ボス鹵獲＆特�
   // 18-A: 戦闘中(PLAYER)に撃破→同期確保→即参戦＆即ドローして同ターン攻撃可能（逆転参戦フロー）
   {
     const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    clearEnemyIntents(state);
     // 敵0がバグ自滅で倒れ同期確保された直後の次PLAYERフェーズで、即参戦＆同ターン行動する流れを検証する
     state.phase = 'ENEMY';
     state.enemies[0].bugRate = 100;
@@ -1868,4 +1895,378 @@ test('18. 選択式即参戦・後半世代強化・低確率ボス鹵獲＆特�
   ['.recruit-offer-tray', '.gen-badge', '.boss-trait-tag', '.tag-anchor'].forEach((token) => {
     assert.equal(styleCss.includes(token), true, `style.css に ${token} が含まれていません`);
   });
+});
+
+test('19. Phase 1 改修（初回同期保証 / 行動順入替 / 非破壊ダメージ予測 / 3段階演出・UI整合性）', () => {
+  // 19-A: 初回同期保証（S1-1 最後の1体で100%、S1-2 や既確保時は無効）
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    state.wave = 1;
+    state.encounter = 1;
+    state.offerSeq = 0;
+    assert.equal(ArkEngine.isFirstRecruitGuaranteeActive(state), true);
+
+    // 敵A・Bを撃破済みにし、残りC(通常敵)1体の時点で加入率100%になる
+    state.enemies[0].hp = 0;
+    state.enemies[0].defeated = true;
+    state.enemies[1].hp = 0;
+    state.enemies[1].defeated = true;
+    const lastEnemy = state.enemies[2];
+    lastEnemy.isBoss = false;
+    lastEnemy.bugRate = 5;
+    lastEnemy.logicBomb = false;
+    lastEnemy.syncAnchored = false;
+    assert.equal(ArkEngine.getEnemyRecruitChance(lastEnemy, { state }), 1);
+
+    // 乱数0.99（本来なら絶対落ちる値）でも最後の1体撃破時に同期確保オファーが発生する
+    state.allies[0].turnAction.skill = Object.assign({}, ArkData.EGOS.vanguard_blade.ultimateSkill, { power: 999 });
+    state.allies[0].turnAction.targetId = lastEnemy.id;
+    const execRes = ArkEngine.executePlayerPhase(state, createSeqRng([0.99, 0.99, 0.99], 0.99));
+    assert.equal(execRes.ok, true);
+    assert.equal(state.recruitOffers.length, 1);
+    assert.equal(state.recruitOffers[0].enemyId, lastEnemy.id);
+    assert.ok(state.offerSeq > 0);
+  }
+
+  {
+    // S1-2 では初回保証が無効
+    const s12 = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    s12.wave = 1;
+    s12.encounter = 2;
+    s12.offerSeq = 0;
+    assert.equal(ArkEngine.isFirstRecruitGuaranteeActive(s12), false);
+    s12.enemies[0].hp = 0;
+    s12.enemies[0].defeated = true;
+    s12.enemies[1].hp = 0;
+    s12.enemies[1].defeated = true;
+    s12.enemies[2].isBoss = false;
+    s12.enemies[2].bugRate = 10;
+    assert.ok(ArkEngine.getEnemyRecruitChance(s12.enemies[2], { state: s12 }) < 1);
+    s12.allies[0].turnAction.skill = Object.assign({}, ArkData.EGOS.vanguard_blade.ultimateSkill, { power: 999 });
+    s12.allies[0].turnAction.targetId = s12.enemies[2].id;
+    ArkEngine.executePlayerPhase(s12, createSeqRng([0.99], 0.99));
+    assert.equal(s12.recruitOffers.length, 0);
+
+    // offerSeq > 0 なら S1-1 でも保証無効
+    const alreadyOffered = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    alreadyOffered.wave = 1;
+    alreadyOffered.encounter = 1;
+    alreadyOffered.offerSeq = 1;
+    assert.equal(ArkEngine.isFirstRecruitGuaranteeActive(alreadyOffered), false);
+    alreadyOffered.enemies[0].hp = 0;
+    alreadyOffered.enemies[0].defeated = true;
+    alreadyOffered.enemies[1].hp = 0;
+    alreadyOffered.enemies[1].defeated = true;
+    alreadyOffered.enemies[2].isBoss = false;
+    alreadyOffered.enemies[2].bugRate = 10;
+    assert.ok(ArkEngine.getEnemyRecruitChance(alreadyOffered.enemies[2], { state: alreadyOffered }) < 1);
+  }
+
+  // 19-B: previewPlayerPhase の非破壊性・実戦ダメージ一致・先行脆弱1.35倍反映
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally2 = pushTestAlly(state, 'SUB-01', '2号機', 90, ['vanguard_blade']);
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.9], 0.9));
+
+    const enemyA = state.enemies[0];
+    enemyA.hp = 120;
+    enemyA.maxHp = 120;
+    enemyA.shield = 0;
+    enemyA.vulnerableTurns = 0;
+
+    // #1 が脆弱(2T)+10ダメ、#2 が24ダメ（脆弱1.35倍で32ダメ）
+    state.allies[0].turnAction.skill = Object.assign({}, ArkData.EGOS.hex_intruder.normalSkill); // 10ダメ + 脆弱(2T)
+    state.allies[0].turnAction.powerMultiplier = 1;
+    state.allies[0].turnAction.targetId = enemyA.id;
+    ally2.turnAction.skill = Object.assign({}, ArkData.EGOS.vanguard_blade.normalSkill); // 24ダメ
+    ally2.turnAction.powerMultiplier = 1;
+    ally2.turnAction.targetId = enemyA.id;
+
+    const beforeJson = JSON.stringify(state);
+    const preview = ArkEngine.previewPlayerPhase(state);
+    assert.equal(JSON.stringify(state), beforeJson, 'previewPlayerPhase は state を変更してはいけません');
+
+    assert.ok(preview);
+    assert.equal(preview.allies[state.allies[0].id].hits[0].damage, 10);
+    assert.equal(preview.allies[ally2.id].hits[0].damage, Math.round(24 * ArkData.CONFIG.VULNERABLE_MULTIPLIER));
+    assert.equal(preview.enemies[enemyA.id].damageTaken, 10 + Math.round(24 * ArkData.CONFIG.VULNERABLE_MULTIPLIER));
+
+    // 実際に実行した結果と予測ダメージが完全一致する
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.99], 0.99));
+    assert.equal(enemyA.hp, preview.enemies[enemyA.id].hpAfter);
+  }
+
+  // 19-C: moveAllyActionOrder による行動順入替と実行ダメージ差（脆弱→攻撃 vs 攻撃→脆弱）
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally2 = pushTestAlly(state, 'SUB-01', '2号機', 90, ['hex_intruder']);
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.9], 0.9));
+
+    const enemyA = state.enemies[0];
+    enemyA.hp = 150;
+    enemyA.maxHp = 150;
+    enemyA.shield = 0;
+    enemyA.vulnerableTurns = 0;
+
+    // 初期順: [0]ARK-01(24ダメ) -> [1]SUB-01(10ダメ+脆弱) = 計34ダメ
+    state.allies[0].turnAction.skill = Object.assign({}, ArkData.EGOS.vanguard_blade.normalSkill);
+    state.allies[0].turnAction.targetId = enemyA.id;
+    ally2.turnAction.skill = Object.assign({}, ArkData.EGOS.hex_intruder.normalSkill);
+    ally2.turnAction.targetId = enemyA.id;
+
+    const previewBeforeSwap = ArkEngine.previewPlayerPhase(state);
+    assert.equal(previewBeforeSwap.enemies[enemyA.id].damageTaken, 34);
+
+    // SUB-01 を先頭へ移動すると 10ダメ+脆弱 → 24*1.35=32ダメ = 計42ダメに上昇する
+    const moveRes = ArkEngine.moveAllyActionOrder(state, ally2.id, -1);
+    assert.equal(moveRes.ok, true);
+    assert.deepEqual(moveRes.order, ['SUB-01', 'ARK-01']);
+
+    const previewAfterSwap = ArkEngine.previewPlayerPhase(state);
+    assert.equal(previewAfterSwap.enemies[enemyA.id].damageTaken, 42);
+
+    ArkEngine.executePlayerPhase(state, createSeqRng([0.99], 0.99));
+    assert.equal(150 - enemyA.hp, 42);
+
+    // PLAYER 以外では拒否される
+    state.phase = 'SALVAGE';
+    assert.equal(ArkEngine.moveAllyActionOrder(state, ally2.id, 1).ok, false);
+  }
+
+  // 19-D: UI/HTML/CSS の Phase 1 要素整合性チェック
+  const html = fs.readFileSync(path.join(protoRoot, 'index.html'), 'utf8');
+  const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(protoRoot, 'style.css'), 'utf8');
+  assert.equal(html.includes('id="hud-strip"'), true);
+  ['speedMode', 'previewPlayerPhase', 'moveAllyActionOrder', 'isFirstRecruitGuaranteeActive'].forEach((token) => {
+    assert.equal(uiJs.includes(token), true, `ui.js に ${token} が含まれていません`);
+  });
+  ['.bar-preview-loss', '.tag-kill', '.pred-line', '.order-controls', 'min-width: 1500px', 'min-width: 1800px'].forEach((token) => {
+    assert.equal(styleCss.includes(token), true, `style.css に ${token} が含まれていません`);
+  });
+});
+
+test('20. Phase 1-C（外部音源WAV・マニフェスト）＆ Phase 2（敵インテント・敵新行動・ジャミング・ピーキー自我・シナジー新パーツ4種）', () => {
+  // 20-A: 外部音源マニフェストの全20 SE・全3 BGM WAV実在と RIFF/WAVE ヘッダ検証、audio.js の安全動作
+  {
+    const manifest = require(path.join(protoRoot, 'audio', 'sfx_manifest.js'));
+    const ArkAudio = require(path.join(protoRoot, 'src', 'audio.js'));
+    const sfxKeys = Object.keys(manifest.SFX);
+    const bgmKeys = Object.keys(manifest.BGM);
+    assert.equal(sfxKeys.length, 20);
+    assert.equal(bgmKeys.length, 3);
+
+    [...sfxKeys.map((k) => manifest.SFX[k].src), ...bgmKeys.map((k) => manifest.BGM[k].src)].forEach((relPath) => {
+      const absPath = path.join(protoRoot, relPath);
+      assert.equal(fs.existsSync(absPath), true, `音声ファイルが見つかりません: ${relPath}`);
+      const buf = fs.readFileSync(absPath);
+      assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `RIFF ヘッダ不正: ${relPath}`);
+      assert.equal(buf.subarray(8, 12).toString('ascii'), 'WAVE', `WAVE ヘッダ不正: ${relPath}`);
+    });
+
+    const mgr = ArkAudio.createAudioManager(manifest);
+    assert.equal(mgr.isMuted(), false);
+    assert.equal(mgr.toggleMute(), true);
+    assert.equal(mgr.toggleMute(), false);
+    mgr.setVolume(0.45);
+    assert.ok(Math.abs(mgr.getVolume() - 0.45) < 0.001);
+    mgr.unlock();
+    mgr.playBgm('battle');
+    mgr.playSfx('ui_confirm');
+    mgr.stopBgm();
+  }
+
+  // 20-B: 敵インテント（確定後付与、予告通りの技を実行、次ターンに再抽選）
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    state.enemies.forEach((e) => {
+      assert.ok(e.intent && e.intent.skill, `${e.slot} に初期インテントが付与されていません`);
+      e.bugRate = 0;
+    });
+    const plannedId = state.enemies[0].intent.skill.id;
+    const plannedName = state.enemies[0].intent.skill.name;
+    // 次敵が固定技を撃てるよう 0, 1 とも低確率にしつつ、e0 の予告技がスキル番号2等でも実行されることを検証
+    state.enemies[0].intent = { skillIndex: 1, skill: Object.assign({}, state.enemies[0].skills[1]) };
+    state.phase = 'ENEMY';
+    const res = ArkEngine.executeEnemyPhase(state, createSeqRng([0.99, 0.0, 0.99, 0.0, 0.99, 0.0], 0.99));
+    assert.equal(res.ok, true);
+    const e0Attack = res.events.find((e) => e.enemyId === state.enemies[0].id);
+    assert.ok(e0Attack);
+    assert.equal(e0Attack.skillName, state.enemies[0].skills[1].name);
+    assert.equal(state.phase, 'PLAYER');
+    state.enemies.forEach((e) => {
+      if (!e.defeated) {
+        assert.ok(e.intent && e.intent.skill, `${e.slot} の次ターンインテントが再抽選されていません`);
+      }
+    });
+    assert.ok(plannedId && plannedName);
+  }
+
+  // 20-C: 敵新行動（敵修復 enemy_support / 全体攻撃 enemy_aoe_attack / ジャミング汚染 & 2回ドロー回避）
+  {
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const ally2 = pushTestAlly(state, 'SUB-01', '前衛機', 90, ['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const w2 = ArkData.createWaveEnemies(2, createSeqRng([], 0.2), { encounter: 1, isBossEncounter: false });
+    state.enemies = w2.enemies;
+
+    // 修復スパイダー(mend_spider)が別敵を回復し、過負荷コアが全体攻撃し、ジャマーが次T汚染を付与する
+    const eHeal = Object.assign({}, state.enemies[0], {
+      id: 'e_mend',
+      slot: 'A',
+      hp: 80,
+      maxHp: 80,
+      bugRate: 0,
+      skills: ArkData.ENEMY_TEMPLATES.mend_spider.skills.map((s) => Object.assign({}, s)),
+      intent: { skillIndex: 1, skill: Object.assign({}, ArkData.ENEMY_TEMPLATES.mend_spider.skills[1]) }
+    });
+    const eWounded = Object.assign({}, state.enemies[1], {
+      id: 'e_aoe',
+      slot: 'B',
+      hp: 40,
+      maxHp: 100,
+      bugRate: 0,
+      skills: ArkData.ENEMY_TEMPLATES.overload_core.skills.map((s) => Object.assign({}, s)),
+      intent: { skillIndex: 1, skill: Object.assign({}, ArkData.ENEMY_TEMPLATES.overload_core.skills[1]) }
+    });
+    const eJam = Object.assign({}, state.enemies[2], {
+      id: 'e_jam',
+      slot: 'C',
+      hp: 60,
+      maxHp: 60,
+      bugRate: 0,
+      skills: ArkData.ENEMY_TEMPLATES.jammer_bit.skills.map((s) => Object.assign({}, s)),
+      intent: { skillIndex: 1, skill: Object.assign({}, ArkData.ENEMY_TEMPLATES.jammer_bit.skills[1]) }
+    });
+    state.enemies = [eHeal, eWounded, eJam];
+    state.phase = 'ENEMY';
+
+    const a0HpBefore = state.allies[0].hp;
+    const a1HpBefore = ally2.hp;
+    // bug判定はいずれも 0.99 で正常行動、eJam 対象は 0.0 で allies[0] を狙う
+    const res = ArkEngine.executeEnemyPhase(state, createSeqRng([0.99, 0.99, 0.99, 0.0], 0.99));
+    assert.equal(res.ok, true);
+    assert.ok(res.events.some((e) => e.type === 'enemy_support' && e.healAdded > 0 && e.targetEnemyId === 'e_aoe'));
+    assert.equal(eWounded.hp, 40 + 24);
+    assert.ok(res.events.some((e) => e.type === 'enemy_aoe_attack' && e.allyHits.length === 2));
+    assert.ok(state.allies[0].hp < a0HpBefore);
+    assert.ok(ally2.hp < a1HpBefore);
+    assert.ok(res.events.some((e) => e.type === 'enemy_attack' && e.jammed === true && e.targetAllyId === state.allies[0].id));
+    // executeEnemyPhase 末尾で次ターンドローが実行された結果、allies[0] の先頭枠がジャミング汚染され jammedTurns は消費済み
+    assert.equal(state.allies[0].jammedTurns, 0);
+    assert.equal(state.allies[0].turnAction.isJammed, true);
+    assert.equal(state.allies[0].turnAction.skill.id, ArkData.JAMMED_SLOT_SKILL.id);
+
+    // 2回ドロー機ならジャミング時でも2枠目の通常技が自動初期選択されて汚染を回避できる
+    const dualPart = ArkData.clonePart('dual_core_cpu');
+    dualPart.instanceId = 'p_dual_jam';
+    ally2.parts.push(dualPart);
+    ally2.jammedTurns = 1;
+    ArkEngine.drawTurnSkills(state, createSeqRng([0.0, 0.9, 0.0, 0.9], 0.9));
+    assert.equal(ally2.turnAction.drawnOptions[0].isJammed, true);
+    assert.equal(ally2.turnAction.drawnOptions.length, 2);
+    assert.equal(ally2.turnAction.isJammed, false);
+    assert.notEqual(ally2.turnAction.skill.id, ArkData.JAMMED_SLOT_SKILL.id);
+  }
+
+  // 20-D: 後半ピーキー自我（ego_shredder の通常ノイズ、ego_reaper / ego_ark_zero の HP1止め非致死反動＆予測一致）
+  {
+    assert.equal(ArkData.EGOS.ego_shredder.normalSkill.isNoise, true);
+    const state = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    state.allies[0].egos[0] = ArkData.cloneEgo('ego_reaper');
+    state.allies[0].hp = 10; // 反動14だが最低HP1で止まりロストしない
+    state.enemies[0].hp = 200;
+    state.enemies[0].shield = 20;
+    state.allies[0].turnAction.skill = Object.assign({}, ArkData.EGOS.ego_reaper.normalSkill);
+    state.allies[0].turnAction.powerMultiplier = 1;
+    state.allies[0].turnAction.targetId = state.enemies[0].id;
+
+    const prev = ArkEngine.previewPlayerPhase(state);
+    assert.equal(prev.allies[state.allies[0].id].selfRecoil, 9);
+    const execRes = ArkEngine.executePlayerPhase(state, createSeqRng([], 0.99));
+    assert.equal(execRes.ok, true);
+    assert.equal(state.allies[0].lost, false);
+    assert.equal(state.allies[0].hp, 1);
+    assert.equal(state.enemies[0].hp, 200 - 44); // 防壁貫通
+  }
+
+  // 20-E: シナジー新パーツ4種＆全10パーツ整合性
+  {
+    assert.equal(Object.keys(ArkData.PARTS).length, 10);
+
+    // noise_converter: 空き枠/ノイズ実行時に威力+10＆シールド+14
+    const s1 = createDraftedState(['junk09', 'hex_intruder', 'aegis_core']);
+    const pNoise = ArkData.clonePart('noise_converter');
+    pNoise.instanceId = 'p_nc';
+    s1.partInventory.push(pNoise);
+    assert.equal(ArkEngine.equipPart(s1, 'p_nc', s1.allies[0].id).ok, true);
+    s1.allies[0].turnAction.skill = Object.assign({}, ArkData.EMPTY_SLOT_SKILL); // 素威力8
+    s1.allies[0].turnAction.isEmptySlot = true;
+    s1.allies[0].turnAction.targetId = s1.enemies[0].id;
+    s1.enemies[0].hp = 100;
+    s1.enemies[0].shield = 0;
+    const prev1 = ArkEngine.previewPlayerPhase(s1);
+    assert.equal(prev1.allies[s1.allies[0].id].noiseShieldGained, 14);
+    assert.equal(prev1.enemies[s1.enemies[0].id].damageTaken, 18); // 8 + 10
+    ArkEngine.executePlayerPhase(s1, createSeqRng([], 0.99));
+    assert.equal(s1.allies[0].shield, 14);
+    assert.equal(s1.enemies[0].hp, 82);
+
+    // vuln_amplifier: 脆弱1.35+0.25=1.60倍 / shield_surge_coil: 盾10以上で威力+25%
+    const s2 = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const pVuln = ArkData.clonePart('vuln_amplifier');
+    pVuln.instanceId = 'p_va';
+    const pCoil = ArkData.clonePart('shield_surge_coil');
+    pCoil.instanceId = 'p_sc';
+    s2.partInventory.push(pVuln, pCoil);
+    ArkEngine.equipPart(s2, 'p_va', s2.allies[0].id);
+    ArkEngine.equipPart(s2, 'p_sc', s2.allies[0].id);
+    s2.allies[0].shield = 12; // >= 10 なので +25% 有効
+    s2.enemies[0].hp = 200;
+    s2.enemies[0].vulnerableTurns = 1;
+    s2.allies[0].turnAction.skill = Object.assign({}, ArkData.EGOS.vanguard_blade.normalSkill); // power 24
+    s2.allies[0].turnAction.targetId = s2.enemies[0].id;
+    // raw = 24 * 1.25 = 30 -> vuln 1.60x = 48
+    const prev2 = ArkEngine.previewPlayerPhase(s2);
+    assert.equal(prev2.enemies[s2.enemies[0].id].damageTaken, 48);
+    ArkEngine.executePlayerPhase(s2, createSeqRng([], 0.99));
+    assert.equal(s2.enemies[0].hp, 152);
+
+    // glitch_harvester: バグ暴走のたび生存味方全体HP+6（全滅時は回復しない）
+    const s3 = createDraftedState(['vanguard_blade', 'hex_intruder', 'aegis_core']);
+    const pHarv = ArkData.clonePart('glitch_harvester');
+    pHarv.instanceId = 'p_gh';
+    s3.partInventory.push(pHarv);
+    ArkEngine.equipPart(s3, 'p_gh', s3.allies[0].id);
+    const ally2 = pushTestAlly(s3, 'SUB-01', '共鳴テスト機', 100, ['vanguard_blade']);
+    s3.allies[0].hp = 50;
+    ally2.hp = 60;
+    clearEnemyIntents(s3);
+    s3.enemies[0].bugRate = 100;
+    s3.enemies[1].defeated = true;
+    s3.enemies[1].hp = 0;
+    s3.enemies[2].defeated = true;
+    s3.enemies[2].hp = 0;
+    s3.phase = 'ENEMY';
+    const res3 = ArkEngine.executeEnemyPhase(s3, createSeqRng([0.0, 0.0, midRngForGlitch('void_whiff'), 0.9], 0.99));
+    assert.ok(res3.events.some((e) => e.type === 'part_glitch_heal' && e.amount === 6));
+    assert.equal(s3.allies[0].hp, 56);
+    assert.equal(ally2.hp, 66);
+  }
+
+  // 20-F: HTML/UI/CSS の Phase 1-C & Phase 2 静的整合性
+  {
+    const html = fs.readFileSync(path.join(protoRoot, 'index.html'), 'utf8');
+    const uiJs = fs.readFileSync(path.join(protoRoot, 'src', 'ui.js'), 'utf8');
+    const styleCss = fs.readFileSync(path.join(protoRoot, 'style.css'), 'utf8');
+    assert.equal(html.includes('id="audio-mute-btn"'), true);
+    assert.equal(html.includes('id="audio-volume-slider"'), true);
+    assert.equal(html.includes('src="audio/sfx_manifest.js"'), true);
+    assert.equal(html.includes('src="src/audio.js"'), true);
+    ['formatEnemyIntentUi', 'enemy_aoe_attack', 'enemy_support', 'part_glitch_heal', 'playBgm', 'playSfx'].forEach((token) => {
+      assert.equal(uiJs.includes(token), true, `ui.js に ${token} が含まれていません`);
+    });
+    ['.enemy-intent-row', '.stage-intent-pill', '.audio-volume-slider'].forEach((token) => {
+      assert.equal(styleCss.includes(token), true, `style.css に ${token} が含まれていません`);
+    });
+  }
 });

@@ -10,9 +10,13 @@
     ) {
       return;
     }
+    const audio = window.ArkAudio && typeof window.ArkAudio.createAudioManager === 'function'
+      ? window.ArkAudio.createAudioManager(window.ArkAudioManifest)
+      : null;
     const controller = window.ArkUI.createUIController({
       data: window.ArkData,
       engine: window.ArkEngine,
+      audio: audio,
       documentObj: document
     });
     controller.init();
